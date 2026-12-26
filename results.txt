@@ -119,4 +119,6 @@ PASS 66  Expired UNKNOWN still accepts a confirmed outcome without resending
 PASS 67  Unverifiable outcome cannot block another cart 30 days later
 PASS 68  Approved replay rechecks policy and permits only one extra attempt
 PASS 69  Controlled replay rejects expired, checkout-blocked and unknown jobs
-69 of 69 scenarios passed (0 failed). No messages sent.
+PASS 70  A second cart waits for its shopper's UNKNOWN and wakes on resolution
+PASS 71  Unresolved slots park once and expire without 30-second polling
+71 of 71 scenarios passed (0 failed). No messages sent.
