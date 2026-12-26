@@ -11,11 +11,12 @@ final class Scheduler {
     private final RecoveryStore db;
     private final CartService carts;
     private final Schedule schedule;
+    private final Reconciler reconciler;
 
 
-    Scheduler(RecoveryStore db, CartService carts, Schedule schedule) {
+    Scheduler(RecoveryStore db, CartService carts, Schedule schedule, Reconciler reconciler) {
 
-        this.db = db; this.carts = carts; this.schedule = schedule;
+        this.db = db; this.carts = carts; this.schedule = schedule; this.reconciler = reconciler;
     }
 
     Candidate claim() {
@@ -65,23 +66,25 @@ final class Scheduler {
             db.audit("SKIP_MISSED",new Key(cart.id(),cart.version(),p.index+1));
             p.index++;
         }
-        Instant nominal = due(p,p.index);
+        Instant cutoff = due(p,size-1).plus(Duration.ofHours(12));
+        Slot slot = schedule.slots().get(p.index);
+        Instant expiry = due(p,p.index).plus(slot.grace());
+        Instant effectiveExpiry = expiry.isBefore(cutoff) ? expiry : cutoff;
         Execution previous = db.active.get(cart.id());
-        if (previous != null && (previous.state == Status.SENDING || previous.state == Status.UNKNOWN)) {
-            db.schedule(p, db.now().plus(CLAIM_LEASE));
-            db.audit("DEFER_OVERLAP", previous.key);
+        if (db.now().isBefore(effectiveExpiry) && previous != null
+                && (previous.state == Status.SENDING || previous.state == Status.UNKNOWN)) {
+            reconciler.parkPlan(p, effectiveExpiry);
             return;
         }
-        if (previous != null && previous.cart.revision() != cart.revision())
-            db.finish(previous, Status.SUPPRESSED, "superseded cart");
+        reconciler.forgetPlan(p);
         int index = p.index++;
         db.schedule(p, p.index == size ? null : due(p,p.index));
         if (p.wake != null) db.audit("NEXT_DUE", cart.id() + " #" + (p.index + 1) + " " + Pipeline.display(p.wake));
-        Instant expiry = nominal.plus(schedule.slots().get(index).grace());
-        Execution e = new Execution(cart,index,schedule.slots().get(index),expiry,
-                due(p,size-1).plus(Duration.ofHours(12)));
+        Execution e = new Execution(cart,index,slot,expiry,cutoff);
         if (!db.now().isBefore(e.expires)) { db.audit("SKIP_EXPIRED",e.key); return; }
-        if (previous!=null && !db.now().isBefore(previous.expires))
+        if (previous != null && previous.cart.revision() != cart.revision()) {
+            db.finish(previous, Status.SUPPRESSED, "superseded cart");
+        } else if (previous!=null && !db.now().isBefore(previous.expires))
             db.finish(previous,Status.EXPIRED,"expired at next claim");
         if (db.active.containsKey(cart.id())) { db.audit("SKIP_OVERLAP",e.key); return; }
         if (db.executions.putIfAbsent(e.key,e) == null) {

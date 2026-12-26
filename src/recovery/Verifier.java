@@ -485,6 +485,43 @@ final class Verifier {
                 check(!p.workers.replay(FIRST,true), "replayed " + reason); times(p);
             }
         });
+        test("A second cart waits for its shopper's UNKNOWN and wakes on resolution", () -> {
+            Pipeline p = cart();
+            faults(p,Fault.AMBIGUOUS);
+            p.advance(1800);
+            check(p.db.executions.get(FIRST).state == Status.UNKNOWN, "first cart did not become UNKNOWN");
+            p.carts.put("SECOND","U","B",1);
+            p.carts.put("OTHER","V","C",1);
+            p.advance(3600);
+            Key second = new Key("SECOND",1,1);
+            var job = p.db.executions.get(second);
+            check(job.state == Status.RETRY_WAIT && job.attempts == 0, "second cart attempted before resolution");
+            check(p.db.triggers.containsKey(new Key("OTHER",1,1)), "unrelated shopper blocked");
+            p.advance(3659);
+            check(job.attempts == 0, "second cart retried while blocked");
+            check(p.workers.reconciler.resolve(FIRST,1,Reconciler.Outcome.REJECTED), "resolution rejected");
+            p.tick();
+            check(p.db.triggers.get(second).at().equals(START.plusSeconds(3659)), "second cart did not wake immediately");
+            check(job.attempts == 1, "unexpected attempt count");
+        });
+        test("Unresolved slots park once and expire without 30-second polling", () -> {
+            Pipeline p = cart();
+            faults(p,Fault.AMBIGUOUS);
+            p.advance(1800);
+            p.carts.put("SECOND","U","B",1);
+            p.advance(3600);
+            check(p.db.deadlines.first().wake.equals(START.plusSeconds(5400)), "plan not parked until expiry");
+            var job = p.db.executions.get(new Key("SECOND",1,1));
+            check(job.wake.equals(START.plusSeconds(5400)), "worker not parked until expiry");
+            p.advance(604800 + 1800);
+            times(p);
+            check(job.state == Status.EXPIRED && job.attempts == 0, "expired worker attempted");
+            check(p.db.log.stream().filter(a -> a.type().equals("DEFER_OVERLAP")).count() == 2,
+                "expected one deferral for each later first-cart slot");
+            check(p.db.log.stream().filter(a -> a.type().equals("DEFER_SHOPPER")).count() == 3,
+                "expected one deferral per second-cart slot");
+            check(p.db.deadlines.isEmpty() && p.db.timers.isEmpty(), "unnecessary work left scheduled");
+        });
         System.out.printf("%d of %d scenarios passed (%d failed). No messages sent.%n", count-failed, count, failed);
         if (failed != 0) throw new AssertionError(failed + " verification scenarios failed");
     }

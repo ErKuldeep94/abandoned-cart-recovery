@@ -81,6 +81,7 @@ final class Dispatcher {
                 reconciler.markUnknown(e);
                 continue;
             }
+            reconciler.forgetWaiting(e);
             if (expired(e)) continue;
             if (e.state == Status.PROCESSING) {
                 ++e.token;
@@ -102,12 +103,16 @@ final class Dispatcher {
         Execution e = db.executions.get(claim.route().key());
         if (!owns(e, claim, Status.PROCESSING) || expired(e)) return false;
         String user = e.cart.user();
-        if (!carts.readable || policy.paused || reconciler.hasOutstanding(user)) {
-            defer(e, db.now().plus(VALIDATION_RETRY), "validation, campaign pause or reconciliation");
+        if (!carts.readable || policy.paused) {
+            defer(e, db.now().plus(VALIDATION_RETRY), "validation or campaign pause");
             return false;
         }
         if (!carts.matches(e.cart) || !policy.allowed(user, e.route.channel())) {
             db.finish(e, Status.SUPPRESSED, "cart or policy changed");
+            return false;
+        }
+        if (reconciler.hasOutstanding(user)) {
+            reconciler.parkExecution(e);
             return false;
         }
         Instant allowedAt = policy.earliest(user, db.now());
@@ -115,6 +120,7 @@ final class Dispatcher {
             defer(e, allowedAt, "contact policy");
             return false;
         }
+        reconciler.startSubmission(e);
         e.attempts++;
         e.submissionAt = db.now();
         e.preview = "Hi " + user + ", your cart contains " + carts.read(e.cart.id()).items();
@@ -133,6 +139,7 @@ final class Dispatcher {
         if (!owns(e, claim, Status.SENDING)) return;
         Deque<Fault> pending = faults.get(e.key);
         Fault result = pending == null ? null : pending.pollFirst();
+        if (result != Fault.AMBIGUOUS) reconciler.release(e);
         if (result == null) {
             recordTrigger(e);
         } else if (result == Fault.AMBIGUOUS) {

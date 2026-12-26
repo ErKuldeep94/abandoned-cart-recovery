@@ -24,8 +24,8 @@ final class Pipeline {
 
     Pipeline(Schedule schedule, java.util.random.RandomGenerator random) {
         planner = new PlanningConsumer(db, schedule, policy);
-        scheduler = new Scheduler(db, carts, schedule);
         workers = new Dispatcher(db, carts, policy, random);
+        scheduler = new Scheduler(db, carts, schedule, workers.reconciler);
     }
 
     void ingest() {
@@ -36,8 +36,12 @@ final class Pipeline {
         ingest();
         workers.runTimers(); // Expire the previous slot before claiming the next one.
         workers.reconciler.run();
-        scheduler.runDue();
-        workers.drain();
+        do {
+            workers.runTimers();
+            scheduler.runDue();
+            workers.drain();
+        } while ((!db.timers.isEmpty() && !db.timers.first().wake.isAfter(db.now()))
+            || (!db.deadlines.isEmpty() && !db.deadlines.first().wake.isAfter(db.now())));
     }
 
     void jump(long seconds) { clock.moveTo(START.plusSeconds(seconds)); }
