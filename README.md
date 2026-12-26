@@ -27,4 +27,5 @@ The scheduler uses virtual time. Default reminder offsets are 30 minutes, one ho
 
 With a JDK, `sh run.sh verify` builds and tests the source. `sh run.sh package` rebuilds the JAR. The verifier reports every failure and exits nonzero if any check fails.
 
-See [HLD.png](HLD.png) on GitHub for the production design. In the demo, cart events feed the planner, an indexed in-memory store feeds the scheduler, and the dispatcher records previews after live-cart and policy validation. The two-worker race tests the synchronized in-memory claim. PostgreSQL, Kafka and provider calls are outside the local simulation.
+<img width="871" height="796" alt="Screenshot 2026-12-26 at 9 50 01 PM" src="https://github.com/user-attachments/assets/cfe56996-49d7-42b0-8b4b-a193415499f2" />
+
