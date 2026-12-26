@@ -1,0 +1,10 @@
+# An edit at the old due time cancels v1. An identical PUT is a no-op.
+0 PUT C U BOOK 1
+1800 PUT C U BOOK 2
+1800 CHECK 0 0
+2400 PUT C U BOOK 2
+3599 CHECK 0 0
+3600 EXPECT C 2 1 PUSH
+3600 CHECK 1 1
+3800 RESUME C
+172800 CHECK 1 1

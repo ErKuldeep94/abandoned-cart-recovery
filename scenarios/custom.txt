@@ -1,0 +1,7 @@
+# Use "replay scenarios/custom.txt 5 35 65" for a 5-minute idle threshold.
+0 PUT C1 U1 BOOK 1
+299 CHECK 0 0
+300 EXPECT C1 1 1 PUSH
+2100 EXPECT C1 1 2 EMAIL
+3900 EXPECT C1 1 3 EMAIL
+7200 CHECK 1 3

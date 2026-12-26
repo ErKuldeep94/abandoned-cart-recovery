@@ -1,0 +1,11 @@
+# Both carts become idle together. One shopper can have only one contact per 30 minutes.
+0 PUT A U1 SOCKS 1
+0 PUT B U1 TSHIRT 2
+1800 CHECK 2 1
+1800 EXPECT A 1 1 PUSH
+1860 CLEAR A
+3600 EXPECT B 1 2 EMAIL
+3600 CHECK 2 2
+3660 ALLOW U1 SMS
+86400 EXPECT B 1 3 SMS
+86400 CHECK 2 3
