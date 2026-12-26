@@ -16,8 +16,9 @@ final class Pipeline {
     final ContactPolicy policy = new ContactPolicy();
     final CartService carts = new CartService(clock);
     final PlanningConsumer planner;
-    final Scheduler scheduler;
+    final RecoveryScheduler scheduler;
     final Dispatcher workers;
+    final RecoveryWatcher watcher;
 
     Pipeline() { this(Schedule.defaults()); }
     Pipeline(Schedule schedule) { this(schedule, new java.util.Random(101)); }
@@ -25,22 +26,22 @@ final class Pipeline {
     Pipeline(Schedule schedule, java.util.random.RandomGenerator random) {
         workers = new Dispatcher(db, carts, policy, random);
         planner = new PlanningConsumer(db, schedule, policy, workers);
-        scheduler = new Scheduler(db, carts, schedule, workers.reconciler);
+        scheduler = new RecoveryScheduler(db, carts, schedule, workers);
+        watcher = new RecoveryWatcher(db, workers);
     }
 
     void ingest() {
-        while (!carts.changes.isEmpty()) planner.accept(carts.changes.removeFirst());
+        while (!db.dlq.paused() && !carts.changes.isEmpty()) planner.accept(carts.changes.removeFirst());
     }
 
     void tick() {
         ingest();
-        workers.runTimers(); // Expire the previous slot before claiming the next one.
-        workers.reconciler.run();
         do {
-            workers.runTimers();
+            watcher.runDue(); // Close expired work before admitting the next slot.
             scheduler.runDue();
             workers.drain();
-        } while ((!db.timers.isEmpty() && !db.timers.first().wake.isAfter(db.now()))
+        } while (db.due(db.recoveryTimers) || db.due(db.retries)
+            || (workers.reconciler.nextWake() != null && !workers.reconciler.nextWake().isAfter(db.now()))
             || (!db.deadlines.isEmpty() && !db.deadlines.first().wake.isAfter(db.now())));
     }
 
@@ -54,8 +55,10 @@ final class Pipeline {
             Instant next = target;
             if (!db.deadlines.isEmpty() && db.deadlines.first().wake.isBefore(next))
                 next = db.deadlines.first().wake;
-            if (!db.timers.isEmpty() && db.timers.first().wake.isBefore(next))
-                next = db.timers.first().wake;
+            if (!db.recoveryTimers.isEmpty() && db.recoveryTimers.first().wake.isBefore(next))
+                next = db.recoveryTimers.first().wake;
+            if (!db.retries.isEmpty() && db.retries.first().wake.isBefore(next))
+                next = db.retries.first().wake;
             Instant reconciliation = workers.reconciler.nextWake();
             if (reconciliation != null && reconciliation.isBefore(next)) next = reconciliation;
             if (!next.isAfter(db.now())) throw new IllegalStateException("Time did not advance");

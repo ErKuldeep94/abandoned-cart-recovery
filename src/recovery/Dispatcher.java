@@ -28,6 +28,8 @@ final class Dispatcher {
     }
 
     void route(Ready message) {
+        if (!db.pilot && !db.dlq.consume(DeadLetterQueue.READY, String.valueOf(message.key()), 1, message,
+                !DeadLetterQueue.valid(message.key()) || message.expectedRoute() < 0 ? "Invalid ready record" : null)) return;
         Execution e = db.executions.get(message.key());
         if (e == null || e.state != Status.PENDING || e.generation != message.expectedRoute()
                 || expired(e)) return;
@@ -63,6 +65,14 @@ final class Dispatcher {
     }
 
     synchronized Claim claim(Route route) {
+        return claimFrom(route.channel(), route);
+    }
+
+    synchronized Claim claimFrom(Channel source, Route route) {
+        String topic = source == null ? "notification.unknown" : DeadLetterQueue.topic(source);
+        if (!db.pilot && !db.dlq.consume(topic, String.valueOf(route.key()), 1, route,
+                !DeadLetterQueue.valid(route.key()) || route.generation() <= 0 || source == null
+                    || source != route.channel() ? "Invalid channel record" : null)) return null;
         Execution e = db.executions.get(route.key());
         if (e == null || e.state != Status.ROUTED || !route.equals(e.route) || expired(e)) return null;
         e.state = Status.PROCESSING;
@@ -87,24 +97,9 @@ final class Dispatcher {
         db.audit("RETRY_WAIT", e.key + " until=" + Pipeline.display(when) + " " + reason);
     }
 
-    void runTimers() {
-        while (!db.timers.isEmpty() && !db.timers.first().wake.isAfter(db.now())) {
-            Execution e = db.timers.first();
-            if (e.state == Status.SENDING) {
-                reconciler.markUnknown(e);
-                continue;
-            }
-            reconciler.forgetWaiting(e);
-            if (expired(e)) continue;
-            if (e.state == Status.PROCESSING) {
-                ++e.token;
-                db.audit("LEASE_RECOVERED", e.key);
-            } else if (e.state != Status.RETRY_WAIT) {
-                throw new IllegalStateException("Unexpected timer state " + e.state);
-            }
-            if (db.pilot) db.publish(e);
-            else enqueue(e);
-        }
+    void requeue(Execution e) {
+        if (db.pilot) db.publish(e);
+        else enqueue(e);
     }
 
     void complete(Claim claim) {
@@ -116,7 +111,7 @@ final class Dispatcher {
         Execution e = db.executions.get(claim.route().key());
         if (!owns(e, claim, Status.PROCESSING) || expired(e)) return false;
         String user = e.cart.user();
-        if (!carts.readable || policy.paused) {
+        if ((!db.pilot && db.dlq.blocked(e.cart.id())) || !carts.readable || policy.paused) {
             defer(e, db.now().plus(VALIDATION_RETRY), "validation or campaign pause");
             return false;
         }

@@ -103,7 +103,7 @@ final class Reconciler {
     }
 
     void run() {
-        while (!timeouts.isEmpty() && !db.now().isBefore(timeouts.first().until)) {
+        for (int i = 0; i < BATCH_SIZE && !timeouts.isEmpty() && !db.now().isBefore(timeouts.first().until); i++) {
             Pending entry = timeouts.pollFirst();
             pending.remove(entry.execution.key);
             release(entry.execution);

@@ -16,7 +16,18 @@ final class PlanningConsumer {
         this.dispatcher = dispatcher;
     }
 
-    void accept(Cart event) {
+    static String invalid(Cart event) {
+        if (event == null || event.id() == null || event.id().isBlank()) return "Missing cart ID";
+        if (event.editedAt() == null || event.state() == null) return "Incomplete snapshot";
+        if (event.version() < 1 || event.revision() < 1) return "Invalid version";
+        return null;
+    }
+
+    void accept(Cart event) { accept(event, 1); }
+
+    void accept(Cart event, int schema) {
+        if (!db.pilot && !db.dlq.consume(DeadLetterQueue.CART, event == null ? null : event.id(),
+                schema, event, invalid(event))) return;
         Plan old = db.plans.get(event.id());
         if (old != null) {
             if (old.cart.terminal() || old.cart.revision() >= event.revision()) return;

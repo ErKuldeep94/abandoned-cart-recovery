@@ -72,7 +72,7 @@ final class Verifier {
                 p.advance(slots[i]+1); times(p, Arrays.copyOf(slots,i+1));
             }
             p.advance(200000); times(p,slots);
-            check(p.db.facts.size()==1 && p.db.timers.isEmpty() && p.db.deadlines.isEmpty(),"extra work");
+            check(p.db.facts.size()==1 && p.db.recoveryTimers.isEmpty() && p.db.retries.isEmpty() && p.db.deadlines.isEmpty(),"extra work");
         });
         test("C101 at 10:50, 11:20 and tomorrow 10:20", () -> {
             Pipeline p = Main.example(false);
@@ -132,7 +132,7 @@ final class Verifier {
         test("Expired worker loses lease and cannot finalize", () -> {
             Pipeline p=cart(); Route route=pending(p); Claim old=p.workers.claim(route);
             check(old!=null && p.workers.claim(route)==null,"two owners");
-            p.jump(1860); p.workers.runTimers(); Claim fresh=p.workers.claim(p.db.routes.remove());
+            p.jump(1860); p.watcher.runDue(); Claim fresh=p.workers.claim(p.db.routes.remove());
             check(fresh.token()>old.token(),"fence"); p.workers.complete(old); times(p);
             p.workers.complete(fresh); times(p,1860);
         });
@@ -520,7 +520,7 @@ final class Verifier {
                 "expected one deferral for each later first-cart slot");
             check(p.db.log.stream().filter(a -> a.type().equals("DEFER_SHOPPER")).count() == 3,
                 "expected one deferral per second-cart slot");
-            check(p.db.deadlines.isEmpty() && p.db.timers.isEmpty(), "unnecessary work left scheduled");
+            check(p.db.deadlines.isEmpty() && p.db.recoveryTimers.isEmpty() && p.db.retries.isEmpty(), "unnecessary work left scheduled");
         });
         test("Planner wins and suppresses unclaimed work only in the expanded path", () -> {
             for (Status state : List.of(Status.PENDING, Status.ROUTED, Status.RETRY_WAIT)) {
@@ -543,7 +543,7 @@ final class Verifier {
                 p.jump(1801);
                 p.carts.put("C", "U", "A", 2);
                 p.ingest();
-                check(e.state == Status.SUPPRESSED && e.wake == null && !p.db.timers.contains(e)
+                check(e.state == Status.SUPPRESSED && e.wake == null && !p.db.recoveryTimers.contains(e) && !p.db.retries.contains(e)
                     && !p.db.active.containsKey("C"), "old execution still runnable: " + state);
                 p.workers.route(ready);
                 check(route == null || p.workers.claim(route) == null, "stale route was claimed");
@@ -597,6 +597,123 @@ final class Verifier {
             p.advance(3601);
             times(p,3601);
             check(p.db.triggers.containsKey(new Key("C",2,1)), "new activity was not scheduled");
+        });
+        test("Malformed cart goes to cart.changed.dlq with source metadata", () -> {
+            Pipeline p = new Pipeline();
+            p.carts.changes.add(new Cart("C","U",1,1,null,State.ACTIVE,Map.of("A",1)));
+            p.tick();
+            var bad = p.db.dlq.entries().get(0);
+            check(bad.destination().equals("cart.changed.dlq") && bad.partition()==0 && bad.offset()==0
+                && bad.key().equals("C") && bad.payload()!=null && !bad.reason().isBlank(), "missing metadata");
+            check(p.db.plans.isEmpty() && p.db.dlq.blocked("C"), "invalid plan admitted");
+        });
+        test("Unsupported schema isolates the affected cart and preserves other traffic", () -> {
+            Pipeline p = new Pipeline();
+            p.carts.put("C","U","A",1);
+            p.planner.accept(p.carts.changes.remove(), 99);
+            p.carts.put("D","V","B",1);
+            p.advance(1800);
+            check(p.db.dlq.entries().get(0).schema()==99 && !p.db.plans.containsKey("C"), "schema accepted");
+            check(p.db.triggers.containsKey(new Key("D",1,1)), "unrelated cart stalled");
+            Pipeline unidentified = new Pipeline();
+            unidentified.carts.changes.add(new Cart(null,"U",1,1,START,State.ACTIVE,Map.of("A",1)));
+            unidentified.carts.put("D","V","B",1);
+            unidentified.tick();
+            check(unidentified.db.dlq.paused() && unidentified.carts.changes.size()==1, "missing ID did not pause");
+        });
+        test("Invalid ready and channel records use separate DLQs and guarded replay", () -> {
+            Pipeline p = cart();
+            p.jump(1800); p.scheduler.runDue();
+            Ready good = p.db.ready.remove();
+            p.workers.route(new Ready(FIRST,-1));
+            var ready = p.db.dlq.entries().get(0);
+            check(ready.destination().equals("notification.ready.dlq") && p.db.routes.isEmpty(), "router DLQ");
+            check(p.db.dlq.replayNotification(ready,good,p.workers), "ready repair rejected");
+            Route push = p.db.routes.remove();
+            check(p.workers.claimFrom(Channel.PUSH,new Route(FIRST,0,null))==null, "invalid channel claimed");
+            var bad = p.db.dlq.entries().get(0);
+            check(bad.destination().equals("notification.push.dlq"), "wrong channel DLQ");
+            check(p.db.executions.get(FIRST).attempts==0, "malformed message reached worker");
+            check(p.db.dlq.replayNotification(bad,push,p.workers), "push repair rejected");
+            check(!p.db.dlq.replayNotification(bad,push,p.workers), "duplicate replay");
+            times(p,1800);
+        });
+        test("Corrected cart replay restores the original deadline exactly once", () -> {
+            Pipeline p = new Pipeline();
+            Cart good = p.carts.put("C","U","A",1);
+            p.carts.changes.clear();
+            p.planner.accept(new Cart("C","U",1,1,null,State.ACTIVE,good.items()));
+            var entry = p.db.dlq.entries().get(0);
+            p.jump(60);
+            check(p.db.dlq.replayCart(entry,good,p.carts,p.planner), "repair refused");
+            check(!p.db.dlq.replayCart(entry,good,p.carts,p.planner) && !p.db.dlq.blocked("C"), "repair not consumed");
+            p.advance(1800); times(p,1800);
+        });
+        test("Older DLQ replay cannot overwrite a newer revision", () -> {
+            Pipeline p = new Pipeline();
+            Cart old = p.carts.put("C","U","A",1);
+            p.planner.accept(p.carts.changes.remove(),2);
+            var entry = p.db.dlq.entries().get(0);
+            p.jump(120); Cart latest = p.carts.put("C","U","A",2); p.ingest();
+            var plan = p.db.plans.get("C");
+            check(p.db.dlq.replayCart(entry,old,p.carts,p.planner), "obsolete record not resolved");
+            check(p.db.plans.get("C")==plan && plan.cart.equals(latest), "plan rewound");
+            p.advance(1920); times(p,1920);
+        });
+        test("Malformed checkout blocks even a claimed execution until authoritative repair", () -> {
+            Pipeline p = cart();
+            Claim claim = p.workers.claim(pending(p));
+            p.planner.accept(new Cart("C","U",1,2,null,State.CHECKOUT,Map.of("A",1)));
+            var bad = p.db.dlq.entries().get(0);
+            p.workers.complete(claim);
+            check(p.db.executions.get(FIRST).state==Status.RETRY_WAIT && p.db.dlq.blocked("C"), "claim bypassed hold");
+            check(!p.db.dlq.replayCart(bad,p.carts.read("C"),p.carts,p.planner), "earlier snapshot cleared hold");
+            p.carts.transition("C",State.CHECKOUT);
+            Cart checkout = p.carts.changes.remove();
+            p.carts.readable=false;
+            check(!p.db.dlq.replayCart(bad,checkout,p.carts,p.planner) && p.db.dlq.blocked("C"), "unsafe unblock");
+            p.carts.readable=true;
+            check(p.db.dlq.replayCart(bad,checkout,p.carts,p.planner) && !p.db.dlq.blocked("C"), "hold remains");
+            p.advance(3600); times(p);
+            check(p.db.executions.get(FIRST).attempts==0 && p.db.plans.get("C").wake==null, "checkout leaked");
+        });
+        test("Scheduler alone requeues the retry at its exact deadline", () -> {
+            Pipeline p = cart(); faults(p,Fault.RETRYABLE); p.advance(1800);
+            check(p.db.retries.size()==1 && p.db.recoveryTimers.isEmpty(), "wrong timer index");
+            p.jump(1829); p.scheduler.runDue(); check(p.db.routes.isEmpty(),"early retry");
+            p.jump(1830); p.watcher.runDue(); check(p.db.routes.isEmpty(),"watcher stole retry");
+            p.scheduler.runDue(); check(p.db.routes.size()==1 && p.db.retries.isEmpty(),"retry missing");
+            p.workers.drain(); times(p,1830);
+        });
+        test("Watcher fences a crashed PROCESSING worker and recovers the lease", () -> {
+            Pipeline p = cart(); Claim stale = p.workers.claim(pending(p));
+            p.jump(1860); p.scheduler.runDue(); check(p.db.routes.isEmpty(),"scheduler stole lease");
+            p.watcher.runDue();
+            check(p.db.routes.size()==1 && p.db.executions.get(FIRST).token>stale.token(),"lease not fenced");
+            p.workers.complete(stale); times(p);
+            p.workers.drain(); times(p,1860);
+        });
+        test("Watcher moves expired SENDING to UNKNOWN and waits for reconciliation", () -> {
+            Pipeline p = cart(); Claim claim = p.workers.claim(pending(p));
+            check(p.workers.beginSubmission(claim),"call did not start");
+            p.jump(1860); p.watcher.runDue(); p.scheduler.runDue();
+            check(p.db.executions.get(FIRST).state==Status.UNKNOWN && p.db.routes.isEmpty()
+                && p.db.retries.isEmpty() && p.db.dlq.entries().isEmpty(), "uncertain call retried or dead-lettered");
+            check(p.workers.reconciler.resolve(FIRST,1,Reconciler.Outcome.ACCEPTED),"missing lookup");
+            times(p,1800);
+        });
+        test("A full retry batch leaves room for a new plan in the same scheduler pass", () -> {
+            Pipeline p = cart();
+            for (int i=0; i<RecoveryStore.BATCH_SIZE; i++) p.carts.put("R"+i,"U"+i,"A",1);
+            p.advance(30); p.carts.put("NEW","N","A",1);
+            p.policy.paused=true; p.advance(1800);
+            check(p.db.retries.size()==RecoveryStore.BATCH_SIZE+1,"missing backlog");
+            p.policy.paused=false; p.jump(1830); p.scheduler.runDue();
+            check(p.db.retries.size()==1 && p.db.routes.size()==RecoveryStore.BATCH_SIZE,"unbounded batch");
+            check(p.db.ready.size()==1 && p.db.ready.peek().key().cart().equals("NEW"),"new plan starved");
+            p.workers.drain();
+            check(p.db.triggers.containsKey(new Key("NEW",1,1)),"new work delayed");
+            p.tick(); check(p.db.retries.isEmpty(),"backlog not drained");
         });
         System.out.printf("%d of %d scenarios passed (%d failed). No messages sent.%n", count-failed, count, failed);
         if (failed != 0) throw new AssertionError(failed + " verification scenarios failed");

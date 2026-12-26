@@ -42,6 +42,8 @@ final class RecoveryStore {
         }
     }
 
+    static final int BATCH_SIZE = 100;
+    final DeadLetterQueue dlq = new DeadLetterQueue(this);
     boolean pilot;
     final Set<Key> pendingPush = new LinkedHashSet<>();
     final Clock clock;
@@ -49,13 +51,20 @@ final class RecoveryStore {
     final Map<Key, Execution> executions = new LinkedHashMap<>();
     final Map<String, Execution> active = new HashMap<>();
     // An execution has one wake-up: retry, worker lease, or final expiry.
-    final NavigableSet<Execution> timers = new TreeSet<>(
+    final NavigableSet<Execution> recoveryTimers = new TreeSet<>(
         Comparator.comparing((Execution e) -> e.wake).thenComparing(e -> e.key.cart())
             .thenComparingLong(e -> e.key.version()).thenComparingInt(e -> e.key.position()));
+    final NavigableSet<Execution> retries = new TreeSet<>(recoveryTimers.comparator());
+    boolean due(NavigableSet<Execution> index) {
+        return !index.isEmpty() && !index.first().wake.isAfter(now());
+    }
     void wakeAt(Execution e, Instant time) {
-        if (e.wake != null) timers.remove(e);
+        if (e.wake != null && !recoveryTimers.remove(e)) retries.remove(e);
         e.wake = time != null && time.isAfter(e.expires) ? e.expires : time;
-        if (e.wake != null) timers.add(e);
+        if (e.wake != null) {
+            boolean retry = e.state == Status.RETRY_WAIT && e.wake.isBefore(e.expires);
+            (retry ? retries : recoveryTimers).add(e);
+        }
     }
     final List<Abandonment> facts = new ArrayList<>();
     final Map<Key, Trigger> triggers = new LinkedHashMap<>();
