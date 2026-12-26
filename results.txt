@@ -12,13 +12,16 @@ Dec 23 10:50:00  cart.abandoned       C101 v4 threshold=Dec 23 10:50:00
 Dec 23 10:50:00  NEXT_DUE             C101 #2 Dec 23 11:20:00
 Dec 23 10:50:00  notification.ready   C101/v4/#1
 Dec 23 10:50:00  notification.push    C101/v4/#1 route=1
+Dec 23 10:50:00  SENDING              C101/v4/#1 simulated attempt 1
 Dec 23 10:50:00  WOULD_FIRE           C101/v4/#1 PUSH due=Dec 23 10:50:00 lag=0s  Hi U101, your cart contains {SKU101=2}
 Dec 23 11:20:00  NEXT_DUE             C101 #3 Dec 24 10:20:00
 Dec 23 11:20:00  notification.ready   C101/v4/#2
 Dec 23 11:20:00  notification.email   C101/v4/#2 route=1
+Dec 23 11:20:00  SENDING              C101/v4/#2 simulated attempt 1
 Dec 23 11:20:00  WOULD_FIRE           C101/v4/#2 EMAIL due=Dec 23 11:20:00 lag=0s  Hi U101, your cart contains {SKU101=2}
 Dec 24 10:20:00  notification.ready   C101/v4/#3
 Dec 24 10:20:00  notification.email   C101/v4/#3 route=1
+Dec 24 10:20:00  SENDING              C101/v4/#3 simulated attempt 1
 Dec 24 10:20:00  WOULD_FIRE           C101/v4/#3 EMAIL due=Dec 24 10:20:00 lag=0s  Hi U101, your cart contains {SKU101=2}
 Confirmed=1  executions=3  WOULD_FIRE=3  actual sends=0
 
@@ -36,6 +39,7 @@ Dec 23 10:50:00  cart.abandoned       C101 v4 threshold=Dec 23 10:50:00
 Dec 23 10:50:00  NEXT_DUE             C101 #2 Dec 23 11:20:00
 Dec 23 10:50:00  notification.ready   C101/v4/#1
 Dec 23 10:50:00  notification.push    C101/v4/#1 route=1
+Dec 23 10:50:00  SENDING              C101/v4/#1 simulated attempt 1
 Dec 23 10:50:00  WOULD_FIRE           C101/v4/#1 PUSH due=Dec 23 10:50:00 lag=0s  Hi U101, your cart contains {SKU101=2}
 Dec 23 11:20:00  NEXT_DUE             C101 #3 Dec 24 10:20:00
 Dec 23 11:20:00  notification.ready   C101/v4/#2
@@ -100,4 +104,19 @@ PASS 51  A wrong timestamp must fail even with the correct count
 PASS 52  A second tick at the same instant never repeats a trigger
 PASS 53  A 22-minute pause keeps the original due time and preserves spacing
 PASS 54  The fake clock rejects time travel
-54 scenarios passed. No messages sent.
+PASS 55  Fourth contact waits for the rolling daily boundary
+PASS 56  Sixth contact waits for the rolling weekly boundary
+PASS 57  Campaign pauses after worker claim
+PASS 58  Cart goes unavailable after worker claim
+PASS 59  Backoff boundaries for all four retry waits
+PASS 60  Retry jitter reaches both inclusive 20 percent boundaries
+PASS 61  A fenced scheduler claim is rejected even before its old lease expires
+PASS 62  Two concurrent claims of the same route produce one owner
+PASS 63  Planner leaves a claimed job for the worker to suppress
+PASS 64  Crash in SENDING becomes UNKNOWN and stale worker cannot finish
+PASS 65  Definitive rejection lets the same execution retry
+PASS 66  Expired UNKNOWN still accepts a confirmed outcome without resending
+PASS 67  Unverifiable outcome cannot block another cart 30 days later
+PASS 68  Approved replay rechecks policy and permits only one extra attempt
+PASS 69  Controlled replay rejects expired, checkout-blocked and unknown jobs
+69 of 69 scenarios passed (0 failed). No messages sent.
