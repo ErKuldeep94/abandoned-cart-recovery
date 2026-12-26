@@ -124,4 +124,14 @@ PASS 71  Unresolved slots park once and expire without 30-second polling
 PASS 72  Planner wins and suppresses unclaimed work only in the expanded path
 PASS 73  Worker wins the claim before the cart edit reaches the planner
 PASS 74  Live Cart Service rejects a stale execution while the edit event is queued
-74 of 74 scenarios passed (0 failed). No messages sent.
+PASS 75  Malformed cart goes to cart.changed.dlq with source metadata
+PASS 76  Unsupported schema isolates the affected cart and preserves other traffic
+PASS 77  Invalid ready and channel records use separate DLQs and guarded replay
+PASS 78  Corrected cart replay restores the original deadline exactly once
+PASS 79  Older DLQ replay cannot overwrite a newer revision
+PASS 80  Malformed checkout blocks even a claimed execution until authoritative repair
+PASS 81  Scheduler alone requeues the retry at its exact deadline
+PASS 82  Watcher fences a crashed PROCESSING worker and recovers the lease
+PASS 83  Watcher moves expired SENDING to UNKNOWN and waits for reconciliation
+PASS 84  A full retry batch leaves room for a new plan in the same scheduler pass
+84 of 84 scenarios passed (0 failed). No messages sent.
