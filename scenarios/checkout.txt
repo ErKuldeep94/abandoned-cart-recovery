@@ -1,0 +1,7 @@
+# Checkout wins a tie with the second deadline. Purchase closes the cart.
+0     PUT C101 U101 SKU101 2
+1800  EXPECT C101 1 1 PUSH
+3600  CHECKOUT C101
+3600  CHECK 1 1
+3660  PURCHASE C101
+172800 CHECK 1 1
