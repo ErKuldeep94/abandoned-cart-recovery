@@ -6,6 +6,7 @@ import static recovery.RecoveryStore.*;
 
 /** Simulates a due-row claim, a primary read, then a conditional Recovery commit. */
 final class Scheduler {
+    private static final Duration CLAIM_LEASE = Duration.ofSeconds(30);
     record Candidate(Plan plan, long token, Instant until) {}
     private final RecoveryStore db;
     private final CartService carts;
@@ -21,7 +22,7 @@ final class Scheduler {
         if (db.deadlines.isEmpty()) return null;
         Plan plan = db.deadlines.first();
         if (plan.wake.isAfter(db.now())) return null;
-        db.schedule(plan, db.now().plusSeconds(30)); // A lost scheduler can be replaced.
+        db.schedule(plan, db.now().plus(CLAIM_LEASE)); // A lost scheduler can be replaced.
         return new Candidate(plan, ++plan.checkToken, plan.wake);
     }
 
@@ -65,6 +66,14 @@ final class Scheduler {
             p.index++;
         }
         Instant nominal = due(p,p.index);
+        Execution previous = db.active.get(cart.id());
+        if (previous != null && (previous.state == Status.SENDING || previous.state == Status.UNKNOWN)) {
+            db.schedule(p, db.now().plus(CLAIM_LEASE));
+            db.audit("DEFER_OVERLAP", previous.key);
+            return;
+        }
+        if (previous != null && previous.cart.revision() != cart.revision())
+            db.finish(previous, Status.SUPPRESSED, "superseded cart");
         int index = p.index++;
         db.schedule(p, p.index == size ? null : due(p,p.index));
         if (p.wake != null) db.audit("NEXT_DUE", cart.id() + " #" + (p.index + 1) + " " + Pipeline.display(p.wake));
@@ -72,7 +81,6 @@ final class Scheduler {
         Execution e = new Execution(cart,index,schedule.slots().get(index),expiry,
                 due(p,size-1).plus(Duration.ofHours(12)));
         if (!db.now().isBefore(e.expires)) { db.audit("SKIP_EXPIRED",e.key); return; }
-        Execution previous = db.active.get(cart.id());
         if (previous!=null && !db.now().isBefore(previous.expires))
             db.finish(previous,Status.EXPIRED,"expired at next claim");
         if (db.active.containsKey(cart.id())) { db.audit("SKIP_OVERLAP",e.key); return; }

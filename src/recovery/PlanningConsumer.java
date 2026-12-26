@@ -17,8 +17,6 @@ final class PlanningConsumer {
         if (old != null) {
             if (old.cart.terminal() || old.cart.revision() >= event.revision()) return;
             db.schedule(old, null);
-            Execution active = db.active.get(event.id());
-            if (active != null) db.finish(active, Status.SUPPRESSED, "new revision " + event.state());
         }
         Plan plan = new Plan(event, policy.control(event.user()));
         db.plans.put(event.id(), plan); // Retain even cancelled revisions to reject replay.

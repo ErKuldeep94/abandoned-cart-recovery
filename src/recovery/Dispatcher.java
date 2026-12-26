@@ -12,12 +12,19 @@ final class Dispatcher {
     private final CartService carts;
     private final ContactPolicy policy;
     private static final long[] BACKOFF_SECONDS = {30, 120, 300, 900};
+    private static final int MAX_ATTEMPTS = 5;
+    private static final Duration WORKER_LEASE = Duration.ofSeconds(60);
+    private static final Duration VALIDATION_RETRY = Duration.ofSeconds(30);
+    private final java.util.random.RandomGenerator random;
+    final Reconciler reconciler;
     final Map<Key,Deque<Fault>> faults = new HashMap<>();
 
-    Dispatcher(RecoveryStore db, CartService carts, ContactPolicy policy) {
+    Dispatcher(RecoveryStore db, CartService carts, ContactPolicy policy, java.util.random.RandomGenerator random) {
         this.db = db;
         this.carts = carts;
         this.policy = policy;
+        this.random = random;
+        this.reconciler = new Reconciler(this, db);
     }
 
     void route(Ready message) {
@@ -42,11 +49,11 @@ final class Dispatcher {
             e.key + " route=" + e.generation);
     }
 
-    Claim claim(Route route) {
+    synchronized Claim claim(Route route) {
         Execution e = db.executions.get(route.key());
         if (e == null || e.state != Status.ROUTED || !route.equals(e.route) || expired(e)) return null;
         e.state = Status.PROCESSING;
-        db.wakeAt(e, db.now().plusSeconds(60));
+        db.wakeAt(e, db.now().plus(WORKER_LEASE));
         return new Claim(route, ++e.token);
     }
 
@@ -70,6 +77,10 @@ final class Dispatcher {
     void runTimers() {
         while (!db.timers.isEmpty() && !db.timers.first().wake.isAfter(db.now())) {
             Execution e = db.timers.first();
+            if (e.state == Status.SENDING) {
+                reconciler.markUnknown(e);
+                continue;
+            }
             if (expired(e)) continue;
             if (e.state == Status.PROCESSING) {
                 ++e.token;
@@ -83,65 +94,104 @@ final class Dispatcher {
     }
 
     void complete(Claim claim) {
-        if (claim == null) return;
+        if (beginSubmission(claim)) finishSubmission(claim);
+    }
+
+    boolean beginSubmission(Claim claim) {
+        if (claim == null) return false;
         Execution e = db.executions.get(claim.route().key());
-        if (e == null || e.state != Status.PROCESSING || e.token != claim.token()
-                || !claim.route().equals(e.route) || !db.now().isBefore(e.wake) || expired(e)) return;
+        if (!owns(e, claim, Status.PROCESSING) || expired(e)) return false;
         String user = e.cart.user();
-        Channel channel = e.route.channel();
-        if (!carts.readable || policy.paused) {
-            defer(e, db.now().plusSeconds(30), "validation unavailable or paused");
-            return;
+        if (!carts.readable || policy.paused || reconciler.hasOutstanding(user)) {
+            defer(e, db.now().plus(VALIDATION_RETRY), "validation, campaign pause or reconciliation");
+            return false;
         }
-        if (!carts.matches(e.cart) || !policy.allowed(user, channel) || policy.unknown.contains(user)) {
+        if (!carts.matches(e.cart) || !policy.allowed(user, e.route.channel())) {
             db.finish(e, Status.SUPPRESSED, "cart or policy changed");
-            return;
+            return false;
         }
         Instant allowedAt = policy.earliest(user, db.now());
         if (allowedAt.isAfter(db.now())) {
             defer(e, allowedAt, "contact policy");
-            return;
+            return false;
         }
+        e.attempts++;
+        e.submissionAt = db.now();
+        e.preview = "Hi " + user + ", your cart contains " + carts.read(e.cart.id()).items();
+        e.state = Status.SENDING;
+        db.audit("SENDING", e.key + " simulated attempt " + e.attempts);
+        return true;
+    }
 
-        // Only fixtures can inject synthetic outcomes. No real send exists here.
+    private boolean owns(Execution e, Claim claim, Status expected) {
+        return e != null && e.state == expected && e.token == claim.token()
+            && claim.route().equals(e.route) && db.now().isBefore(e.wake);
+    }
+
+    void finishSubmission(Claim claim) {
+        Execution e = db.executions.get(claim.route().key());
+        if (!owns(e, claim, Status.SENDING)) return;
         Deque<Fault> pending = faults.get(e.key);
         Fault result = pending == null ? null : pending.pollFirst();
-        e.attempts++;
-        if (result != null) {
-            db.audit("INJECTED", e.key + " " + result);
-            if (result == Fault.AMBIGUOUS) {
-                policy.unknown.add(user);
-                db.finish(e, Status.UNKNOWN, "no automatic replay or fallback");
-            } else if (e.attempts > BACKOFF_SECONDS.length) {
-                db.finish(e, Status.FAILED, "retry budget exhausted");
-            } else if (result == Fault.INVALID_DESTINATION && db.pilot) {
-                db.finish(e,Status.FAILED,"pilot has no fallback channel");
-            } else if (result == Fault.INVALID_DESTINATION) {
-                e.excluded.add(channel);
-                db.publish(e);
-            } else {
-                defer(e, db.now().plusSeconds(BACKOFF_SECONDS[e.attempts-1]), "retryable fixture");
-            }
-            return;
+        if (result == null) {
+            recordTrigger(e);
+        } else if (result == Fault.AMBIGUOUS) {
+            reconciler.markUnknown(e);
+        } else {
+            reject(e, result);
         }
+    }
 
-        Trigger event = new Trigger(e.key, channel, e.due, db.now(),
-            "Hi " + user + ", your cart contains " + carts.read(e.cart.id()).items());
+    void reject(Execution e, Fault result) {
+        if (expired(e)) return;
+        if (e.attempts >= MAX_ATTEMPTS) {
+            db.finish(e, Status.FAILED, "retry budget exhausted");
+        } else if (result == Fault.INVALID_DESTINATION) {
+            e.excluded.add(e.route.channel());
+            if (db.pilot) db.finish(e, Status.FAILED, "pilot has no fallback channel");
+            else db.publish(e);
+        } else {
+            long base = BACKOFF_SECONDS[e.attempts - 1];
+            long jitter = base / 5;
+            defer(e, db.now().plusSeconds(base + random.nextLong(-jitter, jitter + 1)),
+                "retryable fixture");
+        }
+    }
+
+    void recordTrigger(Execution e) {
+        Channel channel = e.route.channel();
+        Trigger event = new Trigger(e.key, channel, e.due, e.submissionAt, e.preview);
         if (db.triggers.putIfAbsent(e.key, event) != null)
             throw new IllegalStateException("Duplicate trigger " + e.key);
-        policy.record(user, db.now());
+        policy.record(e.cart.user(), e.submissionAt);
         db.finish(e, Status.WOULD_FIRE, channel + " due=" + Pipeline.display(e.due)
-            + " lag=" + Duration.between(e.due, db.now()).getSeconds() + "s  " + event.preview());
+            + " lag=" + Duration.between(e.due, e.submissionAt).getSeconds() + "s  " + event.preview());
+    }
+
+    boolean replay(Key key, boolean approved) {
+        Execution e = db.executions.get(key);
+        if (!approved || e == null || e.state != Status.FAILED || e.replayApproved
+                || db.active.containsKey(e.cart.id()) || !db.now().isBefore(e.expires)
+                || !carts.readable || policy.paused || reconciler.hasOutstanding(e.cart.user())
+                || !carts.matches(e.cart) || db.triggers.containsKey(key)
+                || policy.earliest(e.cart.user(), db.now()).isAfter(db.now())) return false;
+        boolean allowed = db.pilot ? !e.excluded.contains(Channel.PUSH) && policy.allowed(e.cart.user(), Channel.PUSH)
+            : e.slot.priority().stream().anyMatch(ch -> !e.excluded.contains(ch) && policy.allowed(e.cart.user(), ch));
+        if (!allowed) return false;
+        e.replayApproved = true; // One extra attempt. Never resets attempts or expiry.
+        db.active.put(e.cart.id(), e);
+        db.publish(e);
+        return true;
     }
 
     // Pilot workers take the row directly. There is no router or dispatch topic.
-    Claim claimPush(Key key) {
+    synchronized Claim claimPush(Key key) {
         Execution e=db.executions.get(key);
         if (!db.pilot || e==null || e.state!=Status.PENDING || expired(e)) return null;
         db.pendingPush.remove(key);
         e.route=new Route(key,++e.generation,Channel.PUSH);
         e.state=Status.PROCESSING;
-        db.wakeAt(e,db.now().plusSeconds(60));
+        db.wakeAt(e,db.now().plus(WORKER_LEASE));
         return new Claim(e.route,++e.token);
     }
 

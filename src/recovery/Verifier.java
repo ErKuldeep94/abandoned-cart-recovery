@@ -8,17 +8,33 @@ import static recovery.Pipeline.START;
 final class Verifier {
     private static final Key FIRST = new Key("C",1,1);
     private int count;
+    private int failed;
 
     static void run() { new Verifier().suite(); }
     private static void check(boolean ok, String message) {
         if (!ok) throw new AssertionError(message);
     }
     private void test(String name, Runnable body) {
-        body.run();
-        System.out.printf("PASS %02d  %s%n", ++count, name);
+        count++;
+        try {
+            body.run();
+            System.out.printf("PASS %02d  %s%n", count, name);
+        } catch (AssertionError | RuntimeException e) {
+            failed++;
+            System.err.printf("FAIL %02d  %s%n", count, name);
+            e.printStackTrace(System.err);
+        }
     }
     private static Pipeline cart() {
-        Pipeline p = new Pipeline();
+        return cart((origin, bound) -> origin + (bound - origin) / 2);
+    }
+    private static Pipeline cart(java.util.function.LongBinaryOperator jitter) {
+        var random = new Random(0) {
+            @Override public long nextLong(long origin, long bound) {
+                return jitter.applyAsLong(origin, bound);
+            }
+        };
+        Pipeline p = new Pipeline(Schedule.defaults(), random);
         p.carts.put("C","U","A",1);
         p.ingest();
         return p;
@@ -265,6 +281,7 @@ final class Verifier {
             Pipeline p=cart(); p.db.pilot=true; faults(p,Fault.INVALID_DESTINATION);
             p.advance(1800); times(p);
             check(p.db.executions.get(FIRST).state==Status.FAILED,"failed push");
+            check(!p.workers.replay(FIRST,true),"replayed a known invalid push destination");
         });
         test("An edit before midnight resets the first deadline", () -> {
             Pipeline p=new Pipeline(); p.jump(46800); p.carts.put("C","U","A",1);
@@ -319,6 +336,156 @@ final class Verifier {
             try { p.jump(0); throw new AssertionError("Clock rewound"); }
             catch (IllegalArgumentException expected) { times(p,1800); }
         });
-        System.out.println(count + " scenarios passed. No messages sent.");
+        test("Fourth contact waits for the rolling daily boundary", () -> {
+            Pipeline p = cart();
+            for (long t : new long[]{-84590,-80000,-72000}) p.policy.record("U", START.plusSeconds(t));
+            p.advance(1800); times(p);
+            p.advance(1809); times(p);
+            p.advance(1810); times(p,1810);
+        });
+        test("Sixth contact waits for the rolling weekly boundary", () -> {
+            Pipeline p = cart();
+            for (long t : new long[]{-602990,-500000,-400000,-300000,-200000})
+                p.policy.record("U", START.plusSeconds(t));
+            p.advance(1809); times(p);
+            p.advance(1810); times(p,1810);
+        });
+        for (boolean outage : List.of(false,true)) {
+            test(outage ? "Cart goes unavailable after worker claim" : "Campaign pauses after worker claim", () -> {
+                Pipeline p = cart(); Claim claim = p.workers.claim(pending(p));
+                p.policy.paused = !outage; p.carts.readable = !outage;
+                p.workers.complete(claim); times(p);
+                var e = p.db.executions.get(FIRST);
+                check(e.state == Status.RETRY_WAIT && e.attempts == 0, "attempted while blocked");
+                p.policy.paused = false; p.carts.readable = true;
+                p.advance(1829); times(p);
+                p.advance(1830); times(p,1830);
+            });
+        }
+        test("Backoff boundaries for all four retry waits", () -> {
+            Pipeline p = cart(); faults(p, Fault.RETRYABLE, Fault.RETRYABLE, Fault.RETRYABLE, Fault.RETRYABLE);
+            long previous = 1800; p.advance(previous);
+            int attempt = 1;
+            for (long wait : new long[]{30,120,300,900}) {
+                var e = p.db.executions.get(FIRST);
+                check(e.wake.equals(START.plusSeconds(previous + wait)), "wrong backoff");
+                p.advance(previous + wait - 1);
+                check(e.attempts == attempt++, "early retry");
+                previous += wait; p.advance(previous);
+            }
+            times(p,3150);
+        });
+        test("Retry jitter reaches both inclusive 20 percent boundaries", () -> {
+            for (boolean minimum : List.of(true,false)) {
+                Pipeline p = cart((origin,bound) -> minimum ? origin : bound - 1);
+                faults(p, Fault.RETRYABLE, Fault.RETRYABLE, Fault.RETRYABLE, Fault.RETRYABLE);
+                long at = 1800;
+                p.advance(at);
+                for (long base : new long[]{30,120,300,900}) {
+                    at += base + (minimum ? -base / 5 : base / 5);
+                    check(p.db.executions.get(FIRST).wake.equals(START.plusSeconds(at)), "jitter endpoint");
+                    p.advance(at);
+                }
+                times(p,at);
+            }
+        });
+        test("A fenced scheduler claim is rejected even before its old lease expires", () -> {
+            Pipeline p = cart(); p.jump(1800);
+            var frozen = p.scheduler.claim();
+            // Revoke the old claim and let a replacement claim the same plan.
+            p.db.schedule(frozen.plan(), p.db.now());
+            var current = p.scheduler.claim();
+            p.scheduler.complete(frozen);
+            check(p.db.facts.isEmpty() && p.db.executions.isEmpty(), "stale scheduler wrote");
+            p.scheduler.complete(current); p.workers.drain(); times(p,1800);
+        });
+        test("Two concurrent claims of the same route produce one owner", () -> {
+            Pipeline p = cart(); Route route = pending(p);
+            var barrier = new java.util.concurrent.CyclicBarrier(2);
+            var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                java.util.concurrent.Callable<Claim> claim = () -> {
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    return p.workers.claim(route);
+                };
+                var first = executor.submit(claim);
+                var second = executor.submit(claim);
+                Claim a = first.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                Claim b = second.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                check((a == null) != (b == null), "expected one owner");
+                p.workers.complete(a == null ? b : a); times(p,1800);
+            } catch (Exception e) { throw new AssertionError(e); }
+            finally { executor.shutdownNow(); }
+        });
+        test("Planner leaves a claimed job for the worker to suppress", () -> {
+            Pipeline p = cart(); Claim claim = p.workers.claim(pending(p));
+            p.carts.transition("C", State.CHECKOUT); p.ingest();
+            var e = p.db.executions.get(FIRST);
+            check(e.state == Status.PROCESSING, "planner touched existing job");
+            p.workers.complete(claim); times(p);
+            check(e.state == Status.SUPPRESSED && e.attempts == 0, "worker missed checkout block");
+        });
+        test("Crash in SENDING becomes UNKNOWN and stale worker cannot finish", () -> {
+            Pipeline p = cart(); Claim claim = p.workers.claim(pending(p));
+            check(p.workers.beginSubmission(claim), "submission did not start");
+            p.advance(1859);
+            check(p.db.executions.get(FIRST).state == Status.SENDING, "lease ended early");
+            p.advance(1860); p.workers.finishSubmission(claim); times(p);
+            check(p.db.executions.get(FIRST).state == Status.UNKNOWN, "lost call not quarantined");
+            check(!p.workers.reconciler.resolve(FIRST,2,Reconciler.Outcome.ACCEPTED), "wrong attempt resolved");
+            check(p.workers.reconciler.resolve(FIRST,1,Reconciler.Outcome.ACCEPTED), "acceptance not resolved");
+            check(!p.workers.reconciler.resolve(FIRST,1,Reconciler.Outcome.ACCEPTED), "duplicate receipt");
+            times(p,1800);
+            check(p.policy.contacts.get("U").size() == 1, "double contact charge");
+        });
+        test("Definitive rejection lets the same execution retry", () -> {
+            Pipeline p = cart(); faults(p,Fault.AMBIGUOUS); p.advance(1800);
+            check(p.workers.reconciler.resolve(FIRST,1,Reconciler.Outcome.REJECTED), "rejection not resolved");
+            p.advance(1829); times(p);
+            p.advance(1830); times(p,1830);
+            check(p.db.executions.size() == 1 && p.db.executions.get(FIRST).attempts == 2, "retry lost identity");
+        });
+        test("Expired UNKNOWN still accepts a confirmed outcome without resending", () -> {
+            Pipeline p = cart(); faults(p,Fault.AMBIGUOUS); p.advance(3610); times(p);
+            check(p.workers.reconciler.resolve(FIRST,1,Reconciler.Outcome.ACCEPTED), "late receipt refused");
+            times(p,1800);
+            check(p.db.executions.get(FIRST).attempts == 1, "resubmitted expired execution");
+        });
+        test("Unverifiable outcome cannot block another cart 30 days later", () -> {
+            Pipeline p = cart(); faults(p,Fault.AMBIGUOUS); p.advance(30L * 86400); times(p);
+            check(p.db.executions.get(FIRST).state == Status.SUPPRESSED, "hold did not expire");
+            p.carts.put("NEW","U","A",1); p.advance(30L * 86400 + 1800);
+            times(p,30L * 86400 + 1800);
+        });
+        test("Approved replay rechecks policy and permits only one extra attempt", () -> {
+            Pipeline p = cart(); faults(p, Collections.nCopies(5,Fault.RETRYABLE).toArray(Fault[]::new));
+            p.advance(3150); times(p);
+            check(!p.workers.replay(FIRST,false), "unapproved replay");
+            p.policy.permissions.put("U", Set.of());
+            check(!p.workers.replay(FIRST,true), "opted-out replay");
+            p.policy.permissions.remove("U"); p.policy.paused = true;
+            check(!p.workers.replay(FIRST,true), "paused replay");
+            p.policy.paused = false; p.carts.readable = false;
+            check(!p.workers.replay(FIRST,true), "unverified cart replay");
+            p.carts.readable = true;
+            check(p.workers.replay(FIRST,true), "approved replay denied");
+            faults(p,Fault.RETRYABLE); p.tick(); times(p);
+            check(p.db.executions.get(FIRST).attempts == 6, "extra attempt missing");
+            check(!p.workers.replay(FIRST,true), "second extra attempt");
+        });
+        test("Controlled replay rejects expired, checkout-blocked and unknown jobs", () -> {
+            for (String reason : List.of("expired","checkout","unknown")) {
+                Pipeline p = cart();
+                if (reason.equals("unknown")) { faults(p,Fault.AMBIGUOUS); p.advance(1800); }
+                else {
+                    faults(p, Collections.nCopies(5,Fault.RETRYABLE).toArray(Fault[]::new)); p.advance(3150);
+                    if (reason.equals("expired")) p.jump(3600);
+                    else p.carts.transition("C",State.CHECKOUT);
+                }
+                check(!p.workers.replay(FIRST,true), "replayed " + reason); times(p);
+            }
+        });
+        System.out.printf("%d of %d scenarios passed (%d failed). No messages sent.%n", count-failed, count, failed);
+        if (failed != 0) throw new AssertionError(failed + " verification scenarios failed");
     }
 }

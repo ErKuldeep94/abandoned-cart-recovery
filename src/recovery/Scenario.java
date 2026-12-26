@@ -56,6 +56,10 @@ final class Scenario {
         return p;
     }
 
+    private static Key key(String[] a) {
+        return new Key(a[1], Long.parseLong(a[2]), Integer.parseInt(a[3]));
+    }
+
     private static void execute(Pipeline p, Line line) {
         String[] a = line.args();
         try {
@@ -85,6 +89,20 @@ final class Scenario {
                     for (int i = 2; i < a.length; i++) channels.add(Channel.valueOf(a[i]));
                     p.policy.permissions.put(a[1], channels);
                 }
+                case "FAULT" -> {
+                    line.require(5);
+                    p.workers.faults.computeIfAbsent(key(a), ignored -> new ArrayDeque<>()).add(Fault.valueOf(a[4]));
+                }
+                case "RESOLVE" -> {
+                    line.require(6);
+                    if (!p.workers.reconciler.resolve(key(a), Integer.parseInt(a[4]), Reconciler.Outcome.valueOf(a[5])))
+                        throw new IllegalArgumentException("No matching unresolved attempt");
+                }
+                case "REPLAY_FAILED" -> {
+                    line.require(5);
+                    if (!a[4].equals("APPROVED") || !p.workers.replay(key(a), true))
+                        throw new IllegalArgumentException("Replay rejected by policy");
+                }
                 case "TICK" -> line.require(1);
                 case "CHECK" -> {
                     line.require(3);
@@ -96,7 +114,7 @@ final class Scenario {
                 }
                 case "EXPECT" -> {
                     line.require(5);
-                    Key key = new Key(a[1], Long.parseLong(a[2]), Integer.parseInt(a[3]));
+                    Key key = key(a);
                     Trigger actual = p.db.triggers.get(key);
                     if (actual == null || !actual.at().equals(p.db.now()) || actual.channel() != Channel.valueOf(a[4]))
                         throw new IllegalArgumentException("expected " + key + " " + a[4] + " at "

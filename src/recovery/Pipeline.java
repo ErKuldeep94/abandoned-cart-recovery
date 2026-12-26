@@ -20,10 +20,12 @@ final class Pipeline {
     final Dispatcher workers;
 
     Pipeline() { this(Schedule.defaults()); }
-    Pipeline(Schedule schedule) {
+    Pipeline(Schedule schedule) { this(schedule, new java.util.Random(101)); }
+
+    Pipeline(Schedule schedule, java.util.random.RandomGenerator random) {
         planner = new PlanningConsumer(db, schedule, policy);
         scheduler = new Scheduler(db, carts, schedule);
-        workers = new Dispatcher(db, carts, policy);
+        workers = new Dispatcher(db, carts, policy, random);
     }
 
     void ingest() {
@@ -33,6 +35,7 @@ final class Pipeline {
     void tick() {
         ingest();
         workers.runTimers(); // Expire the previous slot before claiming the next one.
+        workers.reconciler.run();
         scheduler.runDue();
         workers.drain();
     }
@@ -49,6 +52,8 @@ final class Pipeline {
                 next = db.deadlines.first().wake;
             if (!db.timers.isEmpty() && db.timers.first().wake.isBefore(next))
                 next = db.timers.first().wake;
+            Instant reconciliation = workers.reconciler.nextWake();
+            if (reconciliation != null && reconciliation.isBefore(next)) next = reconciliation;
             if (!next.isAfter(db.now())) throw new IllegalStateException("Time did not advance");
             clock.moveTo(next);
             tick();

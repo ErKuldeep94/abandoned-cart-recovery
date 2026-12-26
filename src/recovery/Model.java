@@ -6,7 +6,7 @@ import java.util.*;
 final class Model {
     enum State { ACTIVE, EMPTY, RESUMED, CHECKOUT, PAYMENT_FAILED, PURCHASED, RETIRED }
     enum Channel { PUSH, EMAIL, SMS }
-    enum Status { PENDING, ROUTED, PROCESSING, RETRY_WAIT, WOULD_FIRE, SUPPRESSED, EXPIRED, UNKNOWN, FAILED }
+    enum Status { PENDING, ROUTED, PROCESSING, SENDING, RETRY_WAIT, WOULD_FIRE, SUPPRESSED, EXPIRED, UNKNOWN, FAILED }
     enum Fault { RETRYABLE, INVALID_DESTINATION, AMBIGUOUS }
 
     record Cart(String id, String user, long version, long revision, Instant editedAt,

@@ -9,7 +9,11 @@ final class ContactPolicy {
 
     final Map<String,Set<Channel>> permissions = new HashMap<>();
     final Map<String,List<Instant>> contacts = new HashMap<>();
-    final Set<String> unknown = new HashSet<>();
+    private static final Duration CONTACT_GAP = Duration.ofMinutes(30);
+    private static final Duration DAY = Duration.ofDays(1);
+    private static final Duration WEEK = Duration.ofDays(7);
+    private static final int DAILY_LIMIT = 3;
+    private static final int WEEKLY_LIMIT = 5;
     boolean paused;
     int holdoutPercent;
 
@@ -26,13 +30,15 @@ final class ContactPolicy {
         List<Instant> history = contacts.getOrDefault(user, List.of());
         Instant next = now;
         int n = history.size();
-        if (n >= 1) next = later(next, history.get(n-1).plusSeconds(1800));
-        if (n >= 3) next = later(next, history.get(n-3).plus(Duration.ofDays(1)));
-        if (n >= 5) next = later(next, history.get(n-5).plus(Duration.ofDays(7)));
+        if (n >= 1) next = later(next, history.get(n-1).plus(CONTACT_GAP));
+        if (n >= DAILY_LIMIT) next = later(next, history.get(n-DAILY_LIMIT).plus(DAY));
+        if (n >= WEEKLY_LIMIT) next = later(next, history.get(n-WEEKLY_LIMIT).plus(WEEK));
         return next;
     }
     void record(String user, Instant now) {
-        contacts.computeIfAbsent(user, k -> new ArrayList<>()).add(now);
+        List<Instant> history = contacts.computeIfAbsent(user, k -> new ArrayList<>());
+        int index = Collections.binarySearch(history, now);
+        history.add(index < 0 ? -index - 1 : index, now);
     }
     private Instant later(Instant a, Instant b) { return a.isAfter(b) ? a : b; }
 }

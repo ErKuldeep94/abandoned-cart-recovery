@@ -24,6 +24,9 @@ final class RecoveryStore {
         final Slot slot;
         Status state = Status.PENDING;
         int generation, attempts;
+        boolean replayApproved;
+        Instant submissionAt;
+        String preview;
         long token;
         Route route;
         Instant wake;
