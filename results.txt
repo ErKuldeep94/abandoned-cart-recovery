@@ -121,4 +121,7 @@ PASS 68  Approved replay rechecks policy and permits only one extra attempt
 PASS 69  Controlled replay rejects expired, checkout-blocked and unknown jobs
 PASS 70  A second cart waits for its shopper's UNKNOWN and wakes on resolution
 PASS 71  Unresolved slots park once and expire without 30-second polling
-71 of 71 scenarios passed (0 failed). No messages sent.
+PASS 72  Planner wins and suppresses unclaimed work only in the expanded path
+PASS 73  Worker wins the claim before the cart edit reaches the planner
+PASS 74  Live Cart Service rejects a stale execution while the edit event is queued
+74 of 74 scenarios passed (0 failed). No messages sent.
