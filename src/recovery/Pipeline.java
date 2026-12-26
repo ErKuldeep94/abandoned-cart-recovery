@@ -23,8 +23,8 @@ final class Pipeline {
     Pipeline(Schedule schedule) { this(schedule, new java.util.Random(101)); }
 
     Pipeline(Schedule schedule, java.util.random.RandomGenerator random) {
-        planner = new PlanningConsumer(db, schedule, policy);
         workers = new Dispatcher(db, carts, policy, random);
+        planner = new PlanningConsumer(db, schedule, policy, workers);
         scheduler = new Scheduler(db, carts, schedule, workers.reconciler);
     }
 

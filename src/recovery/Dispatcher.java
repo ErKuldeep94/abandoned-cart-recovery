@@ -49,6 +49,19 @@ final class Dispatcher {
             e.key + " route=" + e.generation);
     }
 
+    // Shares the claim lock so suppression and a worker claim cannot both win.
+    synchronized void suppressSupersededUnclaimed(Cart cart) {
+        Execution execution = db.active.get(cart.id());
+        if (execution == null || execution.cart.version() >= cart.version()) return;
+        switch (execution.state) {
+            case PENDING, ROUTED, RETRY_WAIT -> {
+                reconciler.forgetWaiting(execution);
+                db.finish(execution, Status.SUPPRESSED, "superseded cart activity");
+            }
+            default -> { /* The current owner retains responsibility. */ }
+        }
+    }
+
     synchronized Claim claim(Route route) {
         Execution e = db.executions.get(route.key());
         if (e == null || e.state != Status.ROUTED || !route.equals(e.route) || expired(e)) return null;

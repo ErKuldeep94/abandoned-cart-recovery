@@ -522,6 +522,82 @@ final class Verifier {
                 "expected one deferral per second-cart slot");
             check(p.db.deadlines.isEmpty() && p.db.timers.isEmpty(), "unnecessary work left scheduled");
         });
+        test("Planner wins and suppresses unclaimed work only in the expanded path", () -> {
+            for (Status state : List.of(Status.PENDING, Status.ROUTED, Status.RETRY_WAIT)) {
+                Pipeline p = cart();
+                p.jump(1800);
+                p.scheduler.runDue();
+                Ready ready = p.db.ready.removeFirst();
+                Route route = null;
+                if (state != Status.PENDING) {
+                    p.workers.route(ready);
+                    route = p.db.routes.removeFirst();
+                    if (state == Status.RETRY_WAIT) {
+                        faults(p, Fault.RETRYABLE);
+                        p.workers.complete(p.workers.claim(route));
+                    }
+                }
+                var e = p.db.executions.get(FIRST);
+                int attempts = e.attempts;
+                check(e.state == state && e.wake != null, "incorrect fixture for " + state);
+                p.jump(1801);
+                p.carts.put("C", "U", "A", 2);
+                p.ingest();
+                check(e.state == Status.SUPPRESSED && e.wake == null && !p.db.timers.contains(e)
+                    && !p.db.active.containsKey("C"), "old execution still runnable: " + state);
+                p.workers.route(ready);
+                check(route == null || p.workers.claim(route) == null, "stale route was claimed");
+                p.advance(3600);
+                times(p);
+                check(e.attempts == attempts && p.db.routes.isEmpty(), "attempted obsolete work");
+                p.advance(3601);
+                times(p,3601);
+                check(p.db.triggers.containsKey(new Key("C",2,1)), "new activity was not scheduled");
+            }
+
+            Pipeline pilot = cart();
+            pilot.db.pilot = true;
+            pilot.jump(1800);
+            pilot.scheduler.runDue();
+            pilot.carts.put("C", "U", "A", 2);
+            pilot.ingest();
+            check(pilot.db.executions.get(FIRST).state == Status.PENDING
+                && pilot.db.pendingPush.contains(FIRST), "pilot planner suppressed existing work");
+        });
+        test("Worker wins the claim before the cart edit reaches the planner", () -> {
+            Pipeline p = cart();
+            Claim claim = p.workers.claim(pending(p));
+            var e = p.db.executions.get(FIRST);
+            p.jump(1801);
+            p.carts.put("C", "U", "A", 2);
+            p.ingest();
+            check(p.db.plans.get("C").cart.version() == 2, "planner missed the new activity");
+            check(e.state == Status.PROCESSING && e.token == claim.token()
+                && p.db.active.get("C") == e, "planner modified a claimed job");
+            p.workers.complete(claim);
+            times(p);
+            check(e.state == Status.SUPPRESSED && e.attempts == 0, "worker allowed a stale send");
+        });
+        test("Live Cart Service rejects a stale execution while the edit event is queued", () -> {
+            Pipeline p = cart();
+            Route route = pending(p);
+            p.jump(1801);
+            p.carts.put("C", "U", "A", 2);
+            check(p.db.plans.get("C").cart.version() == 1 && p.carts.changes.size() == 1,
+                "the fixture must leave the planner behind");
+            Claim claim = p.workers.claim(route);
+            check(claim != null, "worker did not claim the original route");
+            p.workers.complete(claim);
+            times(p);
+            var e = p.db.executions.get(FIRST);
+            check(p.carts.changes.size() == 1 && e.state == Status.SUPPRESSED && e.attempts == 0,
+                "worker failed to reject the stale cart independently of the planner");
+            p.advance(3600);
+            times(p);
+            p.advance(3601);
+            times(p,3601);
+            check(p.db.triggers.containsKey(new Key("C",2,1)), "new activity was not scheduled");
+        });
         System.out.printf("%d of %d scenarios passed (%d failed). No messages sent.%n", count-failed, count, failed);
         if (failed != 0) throw new AssertionError(failed + " verification scenarios failed");
     }
