@@ -1,0 +1,103 @@
+A. No checkout / Asia-Kolkata / synthetic data
+Dec 23 10:00:00  cart.changed         C101 v1 rev1 ACTIVE
+Dec 23 10:00:00  PLAN                 C101 due=Dec 23 10:30:00 control=false
+Dec 23 10:10:00  cart.changed         C101 v2 rev2 ACTIVE
+Dec 23 10:10:00  PLAN                 C101 due=Dec 23 10:40:00 control=false
+Dec 23 10:15:00  cart.changed         C101 v3 rev3 ACTIVE
+Dec 23 10:15:00  PLAN                 C101 due=Dec 23 10:45:00 control=false
+Dec 23 10:20:00  cart.changed         C101 v4 rev4 ACTIVE
+Dec 23 10:20:00  PLAN                 C101 due=Dec 23 10:50:00 control=false
+Dec 23 10:49:59  CHECK                triggers before threshold=0
+Dec 23 10:50:00  cart.abandoned       C101 v4 threshold=Dec 23 10:50:00
+Dec 23 10:50:00  NEXT_DUE             C101 #2 Dec 23 11:20:00
+Dec 23 10:50:00  notification.ready   C101/v4/#1
+Dec 23 10:50:00  notification.push    C101/v4/#1 route=1
+Dec 23 10:50:00  WOULD_FIRE           C101/v4/#1 PUSH due=Dec 23 10:50:00 lag=0s  Hi U101, your cart contains {SKU101=2}
+Dec 23 11:20:00  NEXT_DUE             C101 #3 Dec 24 10:20:00
+Dec 23 11:20:00  notification.ready   C101/v4/#2
+Dec 23 11:20:00  notification.email   C101/v4/#2 route=1
+Dec 23 11:20:00  WOULD_FIRE           C101/v4/#2 EMAIL due=Dec 23 11:20:00 lag=0s  Hi U101, your cart contains {SKU101=2}
+Dec 24 10:20:00  notification.ready   C101/v4/#3
+Dec 24 10:20:00  notification.email   C101/v4/#3 route=1
+Dec 24 10:20:00  WOULD_FIRE           C101/v4/#3 EMAIL due=Dec 24 10:20:00 lag=0s  Hi U101, your cart contains {SKU101=2}
+Confirmed=1  executions=3  WOULD_FIRE=3  actual sends=0
+
+B. Checkout after worker claim / same cart in a separate run
+Dec 23 10:00:00  cart.changed         C101 v1 rev1 ACTIVE
+Dec 23 10:00:00  PLAN                 C101 due=Dec 23 10:30:00 control=false
+Dec 23 10:10:00  cart.changed         C101 v2 rev2 ACTIVE
+Dec 23 10:10:00  PLAN                 C101 due=Dec 23 10:40:00 control=false
+Dec 23 10:15:00  cart.changed         C101 v3 rev3 ACTIVE
+Dec 23 10:15:00  PLAN                 C101 due=Dec 23 10:45:00 control=false
+Dec 23 10:20:00  cart.changed         C101 v4 rev4 ACTIVE
+Dec 23 10:20:00  PLAN                 C101 due=Dec 23 10:50:00 control=false
+Dec 23 10:49:59  CHECK                triggers before threshold=0
+Dec 23 10:50:00  cart.abandoned       C101 v4 threshold=Dec 23 10:50:00
+Dec 23 10:50:00  NEXT_DUE             C101 #2 Dec 23 11:20:00
+Dec 23 10:50:00  notification.ready   C101/v4/#1
+Dec 23 10:50:00  notification.push    C101/v4/#1 route=1
+Dec 23 10:50:00  WOULD_FIRE           C101/v4/#1 PUSH due=Dec 23 10:50:00 lag=0s  Hi U101, your cart contains {SKU101=2}
+Dec 23 11:20:00  NEXT_DUE             C101 #3 Dec 24 10:20:00
+Dec 23 11:20:00  notification.ready   C101/v4/#2
+Dec 23 11:20:00  notification.email   C101/v4/#2 route=1
+Dec 23 11:20:00  CHECKOUT             block committed, event still queued
+Dec 23 11:20:00  SUPPRESSED           C101/v4/#2 cart or policy changed
+Dec 23 11:20:00  cart.changed         C101 v4 rev5 CHECKOUT
+Dec 23 11:21:00  cart.changed         C101 v4 rev6 PURCHASED
+Confirmed=1  executions=2  WOULD_FIRE=1  actual sends=0
+
+PASS 01  No cart on read; zero quantity does not create a cart
+PASS 02  Threshold boundaries, three exact slots, no fourth
+PASS 03  C101 at 10:50, 11:20 and tomorrow 10:20
+PASS 04  Checkout after claim suppresses email with no attempt
+PASS 05  Edit resets timer, duplicate and older snapshots cannot rewind
+PASS 06  Read and same quantity preserve original deadline
+PASS 07  RESUMED stops the sequence before first slot
+PASS 08  EMPTY stops the sequence before first slot
+PASS 09  CHECKOUT stops the sequence before first slot
+PASS 10  PURCHASED stops the sequence before first slot
+PASS 11  RETIRED stops the sequence before first slot
+PASS 12  Resume remains paused until a genuine edit
+PASS 13  10:29 edit delayed until 10:31 invalidates 10:30 fact
+PASS 14  Claim lost for 30 seconds, late scheduler cannot commit twice
+PASS 15  Edit while scheduler is validating invalidates claim
+PASS 16  Duplicate ready event and channel event create one attempt
+PASS 17  Expired worker loses lease and cannot finalize
+PASS 18  Outage skips missed slots and retains absolute day deadline
+PASS 19  Exact final expiry is excluded
+PASS 20  Deferred retry releases worker and retains key and contact spacing
+PASS 21  Definitive rejection permits fallback and fences stale push
+PASS 22  Ambiguous result blocks blind fallback and later contacts
+PASS 23  Retry exhaustion preserves failed record
+PASS 24  Opt-out during retry prevents another attempt
+PASS 25  Two carts for the same shopper share the contact limit
+PASS 26  Guest waits for login; duplicate merge does not add twice
+PASS 27  Control records a fact without dispatch
+PASS 28  Unavailable authority defers confirmation
+PASS 29  Custom inactivity window and offsets
+PASS 30  Third position remains anchored to the edit across midnight
+PASS 31  23:00 edit triggers at 23:30, midnight and 23:00 next day
+PASS 32  Checkout across midnight blocks later positions
+PASS 33  PENDING expires without a router and frees the next position
+PASS 34  ROUTED expires without a worker and late delivery is harmless
+PASS 35  New slot cleans up expired work even if the watcher is delayed
+PASS 36  Only a matching confirmed failure restarts the full window once
+PASS 37  Late confirmation preserves the original second deadline
+PASS 38  After-abandonment offsets 30, 60, 1440 translate to edit offsets 60, 90, 1470
+PASS 39  All 1440 edit minutes have the same three offsets and one abandonment
+PASS 40  Guest merge keeps the larger quantity instead of adding it twice
+PASS 41  Stale payment failure cannot release a newer checkout
+PASS 42  Pilot claims push directly without publishing dispatch messages
+PASS 43  Pilot lease recovery fences the previous worker and retries in the database
+PASS 44  Pilot permanently rejected push never falls back to another channel
+PASS 45  An edit before midnight resets the first deadline
+PASS 46  A purchased cart ignores a late failure for its closed checkout
+PASS 47  A cart edit wins a tie with its previous deadline
+PASS 48  Checkout at a due instant suppresses all subsequent slots
+PASS 49  Simultaneous deadlines for distinct shoppers include both triggers
+PASS 50  Consent changes at the last slot select SMS only when permitted
+PASS 51  A wrong timestamp must fail even with the correct count
+PASS 52  A second tick at the same instant never repeats a trigger
+PASS 53  A 22-minute pause keeps the original due time and preserves spacing
+PASS 54  The fake clock rejects time travel
+54 scenarios passed. No messages sent.
