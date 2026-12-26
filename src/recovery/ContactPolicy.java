@@ -1,0 +1,38 @@
+package recovery;
+
+import java.time.*;
+import java.util.*;
+import static recovery.Model.*;
+
+/** Policy is shared across carts for the same shopper. No external contact data. */
+final class ContactPolicy {
+
+    final Map<String,Set<Channel>> permissions = new HashMap<>();
+    final Map<String,List<Instant>> contacts = new HashMap<>();
+    final Set<String> unknown = new HashSet<>();
+    boolean paused;
+    int holdoutPercent;
+
+
+    boolean control(String user) {
+        return user != null && Math.floorMod(("experiment-v1/" + user).hashCode(),100) < holdoutPercent;
+    }
+    boolean allowed(String user, Channel channel) {
+        return permissions.getOrDefault(user, Set.of(Channel.PUSH, Channel.EMAIL)).contains(channel);
+    }
+
+    // Sliding windows are half-open. A contact at exactly +30 minutes is allowed.
+    Instant earliest(String user, Instant now) {
+        List<Instant> history = contacts.getOrDefault(user, List.of());
+        Instant next = now;
+        int n = history.size();
+        if (n >= 1) next = later(next, history.get(n-1).plusSeconds(1800));
+        if (n >= 3) next = later(next, history.get(n-3).plus(Duration.ofDays(1)));
+        if (n >= 5) next = later(next, history.get(n-5).plus(Duration.ofDays(7)));
+        return next;
+    }
+    void record(String user, Instant now) {
+        contacts.computeIfAbsent(user, k -> new ArrayList<>()).add(now);
+    }
+    private Instant later(Instant a, Instant b) { return a.isAfter(b) ? a : b; }
+}
