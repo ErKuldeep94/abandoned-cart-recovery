@@ -29,6 +29,7 @@ public final class Main {
                 print(Scenario.run(Files.readAllLines(Path.of(args[1])), schedule));
             }
             case "help", "--help", "-h" -> System.out.println("""
+                Run source tests with mvn test. The commands below use the standalone JAR.
                 java -jar recovery-junit5.jar [demo | verify | pilot | night]
                 java -jar recovery-junit5.jar schedule 30 60 1440  (minutes since last edit)
                 java -jar recovery-junit5.jar after 30 30 60 1440  (idle minutes, then delays after abandonment)

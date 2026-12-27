@@ -10,8 +10,8 @@ final class Pipeline {
     private static final java.time.format.DateTimeFormatter TIME = java.time.format.DateTimeFormatter
         .ofPattern("MMM dd HH:mm:ss", java.util.Locale.ENGLISH).withZone(ZONE);
     static String display(Instant time) { return TIME.format(time); }
-    // Read the calendar once per run. Only the fake clock advances after startup.
-    static final Instant START = LocalDate.now(ZONE).atTime(10, 0).atZone(ZONE).toInstant();
+    // Match the HLD example regardless of the host date or time zone.
+    static final Instant START = LocalDate.of(2026, 12, 23).atTime(10, 0).atZone(ZONE).toInstant();
     final FakeClock clock = new FakeClock(START);
     final RecoveryStore db = new RecoveryStore(clock);
     final ContactPolicy policy = new ContactPolicy();
