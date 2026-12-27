@@ -163,16 +163,28 @@ public final class RecoveryTest {
         p.advance(1200);
         Cart second = p.carts.put("C", "U", "A", 2);
         p.ingest();
-        p.planner.accept(first);
+        // A duplicate is harmless. The last event received must be the stale one.
         p.planner.accept(second);
+        p.planner.accept(first);
         p.advance(1800);
-        assertTrue(p.db.triggers.isEmpty(), "Unexpected reminder");
+        assertTrue(p.db.triggers.isEmpty(), "The first edit's deadline is obsolete");
         assertTrue(p.db.facts.isEmpty(), "stale fact");
+
+        // Never redeliver the second event to repair a plan that was incorrectly rewound.
         p.advance(3000);
-        assertArrayEquals(new long[] {3000}, triggerSeconds(p));
-        assertTrue(
-                p.db.triggers.values().stream().allMatch(t -> insideWindow(p, t)),
-                "Trigger outside its slot");
+        long[] firstSlot = triggerSeconds(p);
+        p.advance(87600);
+        assertAll(
+                () -> assertArrayEquals(new long[] {3000, 4800, 87600}, triggerSeconds(p)),
+                () -> assertArrayEquals(new long[] {3000}, firstSlot),
+                () -> assertEquals(second, p.db.plans.get("C").cart),
+                () -> assertEquals(1, p.db.facts.size()),
+                () -> assertEquals(List.of(second.revision()),
+                        p.db.facts.stream().map(Abandonment::revision).toList()),
+                () -> assertEquals(
+                        Set.of(new Key("C", 2, 1), new Key("C", 2, 2), new Key("C", 2, 3)),
+                        p.db.triggers.keySet()),
+                () -> assertTrue(p.db.triggers.values().stream().allMatch(t -> insideWindow(p, t))));
     }
 
     @Test
