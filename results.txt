@@ -50,98 +50,118 @@ Dec 27 11:20:00  cart.changed         C101 v4 rev5 CHECKOUT
 Dec 27 11:21:00  cart.changed         C101 v4 rev6 PURCHASED
 Confirmed=1  executions=2  WOULD_FIRE=1  actual sends=0
 
-PASS 01  No cart on read; zero quantity does not create a cart
-PASS 02  Threshold boundaries, three exact slots, no fourth
-PASS 03  C101 at 10:50, 11:20 and tomorrow 10:20
-PASS 04  Checkout after claim suppresses email with no attempt
-PASS 05  Edit resets timer, duplicate and older snapshots cannot rewind
-PASS 06  Read and same quantity preserve original deadline
-PASS 07  RESUMED stops the sequence before first slot
-PASS 08  EMPTY stops the sequence before first slot
-PASS 09  CHECKOUT stops the sequence before first slot
-PASS 10  PURCHASED stops the sequence before first slot
-PASS 11  RETIRED stops the sequence before first slot
-PASS 12  Resume remains paused until a genuine edit
-PASS 13  10:29 edit delayed until 10:31 invalidates 10:30 fact
-PASS 14  Claim lost for 30 seconds, late scheduler cannot commit twice
-PASS 15  Edit while scheduler is validating invalidates claim
-PASS 16  Duplicate ready event and channel event create one attempt
-PASS 17  Expired worker loses lease and cannot finalize
-PASS 18  Outage skips missed slots and retains absolute day deadline
-PASS 19  Exact final expiry is excluded
-PASS 20  Deferred retry releases worker and retains key and contact spacing
-PASS 21  Definitive rejection permits fallback and fences stale push
-PASS 22  Ambiguous result blocks blind fallback and later contacts
-PASS 23  Retry exhaustion preserves failed record
-PASS 24  Opt-out during retry prevents another attempt
-PASS 25  Two carts for the same shopper share the contact limit
-PASS 26  Guest waits for login; duplicate merge does not add twice
-PASS 27  Control records a fact without dispatch
-PASS 28  Unavailable authority defers confirmation
-PASS 29  Custom inactivity window and offsets
-PASS 30  Third position remains anchored to the edit across midnight
-PASS 31  23:00 edit triggers at 23:30, midnight and 23:00 next day
-PASS 32  Checkout across midnight blocks later positions
-PASS 33  PENDING expires without a router and frees the next position
-PASS 34  ROUTED expires without a worker and late delivery is harmless
-PASS 35  New slot cleans up expired work even if the watcher is delayed
-PASS 36  Only a matching confirmed failure restarts the full window once
-PASS 37  Late confirmation preserves the original second deadline
-PASS 38  After-abandonment offsets 30, 60, 1440 translate to edit offsets 60, 90, 1470
-PASS 39  All 1440 edit minutes have the same three offsets and one abandonment
-PASS 40  Guest merge keeps the larger quantity instead of adding it twice
-PASS 41  Stale payment failure cannot release a newer checkout
-PASS 42  Pilot claims push directly without publishing dispatch messages
-PASS 43  Pilot lease recovery fences the previous worker and retries in the database
-PASS 44  Pilot permanently rejected push never falls back to another channel
-PASS 45  An edit before midnight resets the first deadline
-PASS 46  A purchased cart ignores a late failure for its closed checkout
-PASS 47  A cart edit wins a tie with its previous deadline
-PASS 48  Checkout at a due instant suppresses all subsequent slots
-PASS 49  Simultaneous deadlines for distinct shoppers include both triggers
-PASS 50  Consent changes at the last slot select SMS only when permitted
-PASS 51  A wrong timestamp must fail even with the correct count
-PASS 52  A second tick at the same instant never repeats a trigger
-PASS 53  A 22-minute pause keeps the original due time and preserves spacing
-PASS 54  The fake clock rejects time travel
-PASS 55  Fourth contact waits for the rolling daily boundary
-PASS 56  Sixth contact waits for the rolling weekly boundary
-PASS 57  Campaign pauses after worker claim
-PASS 58  Cart goes unavailable after worker claim
-PASS 59  Backoff boundaries for all four retry waits
-PASS 60  Retry jitter reaches both inclusive 20 percent boundaries
-PASS 61  A fenced scheduler claim is rejected even before its old lease expires
-PASS 62  Two concurrent claims of the same route produce one owner
-PASS 63  Planner leaves a claimed job for the worker to suppress
-PASS 64  Crash in SENDING becomes UNKNOWN and stale worker cannot finish
-PASS 65  Definitive rejection lets the same execution retry
-PASS 66  Expired UNKNOWN still accepts a confirmed outcome without resending
-PASS 67  Unverifiable outcome cannot block another cart 30 days later
-PASS 68  Approved replay rechecks policy and permits only one extra attempt
-PASS 69  Controlled replay rejects expired, checkout-blocked and unknown jobs
-PASS 70  A second cart waits for its shopper's UNKNOWN and wakes on resolution
-PASS 71  Unresolved slots park once and expire without 30-second polling
-PASS 72  Planner wins and suppresses unclaimed work only in the expanded path
-PASS 73  Worker wins the claim before the cart edit reaches the planner
-PASS 74  Live Cart Service rejects a stale execution while the edit event is queued
-PASS 75  Malformed cart goes to cart.changed.dlq with source metadata
-PASS 76  Unsupported schema isolates the affected cart and preserves other traffic
-PASS 77  Invalid ready and channel records use separate DLQs and guarded replay
-PASS 78  Corrected cart replay restores the original deadline exactly once
-PASS 79  Older DLQ replay cannot overwrite a newer revision
-PASS 80  Malformed checkout blocks even a claimed execution until authoritative repair
-PASS 81  Scheduler alone requeues the retry at its exact deadline
-PASS 82  Watcher fences a crashed PROCESSING worker and recovers the lease
-PASS 83  Watcher moves expired SENDING to UNKNOWN and waits for reconciliation
-PASS 84  A full retry batch leaves room for a new plan in the same scheduler pass
-PASS 85  Cart outage stops polling at the final window boundary
-PASS 86  Confirmation backs off and recovers within the window
-PASS 87  Empty ACTIVE snapshot is quarantined before it can consume a revision
-PASS 88  Conflicting same-revision payload is repaired from the live cart
-PASS 89  Replay after fifth invalid push uses email
-PASS 90  Replay refused when only the invalid channel is permitted
-PASS 91  Wrong ready generation leaves the DLQ entry repairable
-PASS 92  Failed channel claim leaves the DLQ entry repairable
-PASS 93  Treatment survives a holdout change and a new edit
-PASS 94  Control follows the shopper across carts while new shoppers use current config
-94 of 94 scenarios passed (0 failed). No messages sent.
+
+Thanks for using JUnit! Support its development at https://junit.org/sponsoring
+
+╷
+└─ JUnit Jupiter ✔
+   └─ RecoveryTest ✔
+      ├─ 01  No cart on read; zero quantity does not create a cart ✔
+      ├─ 02  Threshold boundaries, three exact slots, no fourth ✔
+      ├─ 03  C101 at 10:50, 11:20 and tomorrow 10:20 ✔
+      ├─ 04  Checkout after claim suppresses email with no attempt ✔
+      ├─ 05  Edit resets timer, duplicate and older snapshots cannot rewind ✔
+      ├─ 06  Read and same quantity preserve original deadline ✔
+      ├─ 07  RESUMED stops the sequence before first slot ✔
+      ├─ 08  EMPTY stops the sequence before first slot ✔
+      ├─ 09  CHECKOUT stops the sequence before first slot ✔
+      ├─ 10  PURCHASED stops the sequence before first slot ✔
+      ├─ 11  RETIRED stops the sequence before first slot ✔
+      ├─ 12  Resume remains paused until a genuine edit ✔
+      ├─ 13  10:29 edit delayed until 10:31 invalidates 10:30 fact ✔
+      ├─ 14  Claim lost for 30 seconds, late scheduler cannot commit twice ✔
+      ├─ 15  Edit while scheduler is validating invalidates claim ✔
+      ├─ 16  Duplicate ready event and channel event create one attempt ✔
+      ├─ 17  Expired worker loses lease and cannot finalize ✔
+      ├─ 18  Outage skips missed slots and retains absolute day deadline ✔
+      ├─ 19  Exact final expiry is excluded ✔
+      ├─ 20  Deferred retry releases worker and retains key and contact spacing ✔
+      ├─ 21  Definitive rejection permits fallback and fences stale push ✔
+      ├─ 22  Ambiguous result blocks blind fallback and later contacts ✔
+      ├─ 23  Retry exhaustion preserves failed record ✔
+      ├─ 24  Opt-out during retry prevents another attempt ✔
+      ├─ 25  Two carts for the same shopper share the contact limit ✔
+      ├─ 26  Guest waits for login; duplicate merge does not add twice ✔
+      ├─ 27  Control records a fact without dispatch ✔
+      ├─ 28  Unavailable authority defers confirmation ✔
+      ├─ 29  Custom inactivity window and offsets ✔
+      ├─ 30  Third position remains anchored to the edit across midnight ✔
+      ├─ 31  23:00 edit triggers at 23:30, midnight and 23:00 next day ✔
+      ├─ 32  Checkout across midnight blocks later positions ✔
+      ├─ 33  PENDING expires without a router and frees the next position ✔
+      ├─ 34  ROUTED expires without a worker and late delivery is harmless ✔
+      ├─ 35  New slot cleans up expired work even if the watcher is delayed ✔
+      ├─ 36  Only a matching confirmed failure restarts the full window once ✔
+      ├─ 37  Late confirmation preserves the original second deadline ✔
+      ├─ 38  After-abandonment offsets 30, 60, 1440 translate to edit offsets 60, 90, 147... ✔
+      ├─ 39  All 1440 edit minutes have the same three offsets and one abandonment ✔
+      ├─ 40  Guest merge keeps the larger quantity instead of adding it twice ✔
+      ├─ 41  Stale payment failure cannot release a newer checkout ✔
+      ├─ 42  Pilot claims push directly without publishing dispatch messages ✔
+      ├─ 43  Pilot lease recovery fences the previous worker and retries in the database ✔
+      ├─ 44  Pilot permanently rejected push never falls back to another channel ✔
+      ├─ 45  An edit before midnight resets the first deadline ✔
+      ├─ 46  A purchased cart ignores a late failure for its closed checkout ✔
+      ├─ 47  A cart edit wins a tie with its previous deadline ✔
+      ├─ 48  Checkout at a due instant suppresses all subsequent slots ✔
+      ├─ 49  Simultaneous deadlines for distinct shoppers include both triggers ✔
+      ├─ 50  Consent changes at the last slot select SMS only when permitted ✔
+      ├─ 51  A wrong timestamp must fail even with the correct count ✔
+      ├─ 52  A second tick at the same instant never repeats a trigger ✔
+      ├─ 53  A 22-minute pause keeps the original due time and preserves spacing ✔
+      ├─ 54  The fake clock rejects time travel ✔
+      ├─ 55  Fourth contact waits for the rolling daily boundary ✔
+      ├─ 56  Sixth contact waits for the rolling weekly boundary ✔
+      ├─ 57  Campaign pauses after worker claim ✔
+      ├─ 58  Cart goes unavailable after worker claim ✔
+      ├─ 59  Backoff boundaries for all four retry waits ✔
+      ├─ 60  Retry jitter reaches both inclusive 20 percent boundaries ✔
+      ├─ 61  A fenced scheduler claim is rejected even before its old lease expires ✔
+      ├─ 62  Two concurrent claims of the same route produce one owner ✔
+      ├─ 63  Planner leaves a claimed job for the worker to suppress ✔
+      ├─ 64  Crash in SENDING becomes UNKNOWN and stale worker cannot finish ✔
+      ├─ 65  Definitive rejection lets the same execution retry ✔
+      ├─ 66  Expired UNKNOWN still accepts a confirmed outcome without resending ✔
+      ├─ 67  Unverifiable outcome cannot block another cart 30 days later ✔
+      ├─ 68  Approved replay rechecks policy and permits only one extra attempt ✔
+      ├─ 69  Controlled replay rejects expired, checkout-blocked and unknown jobs ✔
+      ├─ 70  A second cart waits for its shopper's UNKNOWN and wakes on resolution ✔
+      ├─ 71  Unresolved slots park once and expire without 30-second polling ✔
+      ├─ 72  Planner wins and suppresses unclaimed work only in the expanded path ✔
+      ├─ 73  Worker wins the claim before the cart edit reaches the planner ✔
+      ├─ 74  Live Cart Service rejects a stale execution while the edit event is queued ✔
+      ├─ 75  Malformed cart goes to cart.changed.dlq with source metadata ✔
+      ├─ 76  Unsupported schema isolates the affected cart and preserves other traffic ✔
+      ├─ 77  Invalid ready and channel records use separate DLQs and guarded replay ✔
+      ├─ 78  Corrected cart replay restores the original deadline exactly once ✔
+      ├─ 79  Older DLQ replay cannot overwrite a newer revision ✔
+      ├─ 80  Malformed checkout blocks even a claimed execution until authoritative repai... ✔
+      ├─ 81  Scheduler alone requeues the retry at its exact deadline ✔
+      ├─ 82  Watcher fences a crashed PROCESSING worker and recovers the lease ✔
+      ├─ 83  Watcher moves expired SENDING to UNKNOWN and waits for reconciliation ✔
+      ├─ 84  A full retry batch leaves room for a new plan in the same scheduler pass ✔
+      ├─ 85  Cart outage stops polling at the final window boundary ✔
+      ├─ 86  Confirmation backs off and recovers within the window ✔
+      ├─ 87  Empty ACTIVE snapshot is quarantined before it can consume a revision ✔
+      ├─ 88  Conflicting same-revision payload is repaired from the live cart ✔
+      ├─ 89  Replay after fifth invalid push uses email ✔
+      ├─ 90  Replay refused when only the invalid channel is permitted ✔
+      ├─ 91  Wrong ready generation leaves the DLQ entry repairable ✔
+      ├─ 92  Failed channel claim leaves the DLQ entry repairable ✔
+      ├─ 93  Treatment survives a holdout change and a new edit ✔
+      └─ 94  Control follows the shopper across carts while new shoppers use current conf... ✔
+
+Test run finished after 341 ms
+[         2 containers found      ]
+[         0 containers skipped    ]
+[         2 containers started    ]
+[         0 containers aborted    ]
+[         2 containers successful ]
+[         0 containers failed     ]
+[        94 tests found           ]
+[         0 tests skipped         ]
+[        94 tests started         ]
+[         0 tests aborted         ]
+[        94 tests successful      ]
+[         0 tests failed          ]
+

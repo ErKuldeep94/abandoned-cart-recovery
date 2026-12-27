@@ -1,0 +1,95 @@
+﻿Test ID,Scenario,JUnit method,Result,Duration (seconds)
+1,No cart on read; zero quantity does not create a cart,readAndZeroQuantityDoNotCreateCart,Passed,0.038
+2,"Threshold boundaries, three exact slots, no fourth",threeDeadlinesFireExactlyOnce,Passed,0.066
+3,"C101 at 10:50, 11:20 and tomorrow 10:20",c101FollowsLastEdit,Passed,0.009
+4,Checkout after claim suppresses email with no attempt,checkoutAfterClaimSuppressesEmail,Passed,0.003
+5,"Edit resets timer, duplicate and older snapshots cannot rewind",staleSnapshotsCannotRewindDeadline,Passed,0.002
+6,Read and same quantity preserve original deadline,unchangedQuantityPreservesDeadline,Passed,0.003
+7,RESUMED stops the sequence before first slot,resumeStopsSequence,Passed,0.001
+8,EMPTY stops the sequence before first slot,emptyCartStopsSequence,Passed,0.001
+9,CHECKOUT stops the sequence before first slot,checkoutStopsSequence,Passed,0.001
+10,PURCHASED stops the sequence before first slot,purchaseStopsSequence,Passed,0.001
+11,RETIRED stops the sequence before first slot,retirementStopsSequence,Passed,0.001
+12,Resume remains paused until a genuine edit,resumeRequiresNewEdit,Passed,0.002
+13,10:29 edit delayed until 10:31 invalidates 10:30 fact,delayedEditInvalidatesAbandonment,Passed,0.004
+14,"Claim lost for 30 seconds, late scheduler cannot commit twice",expiredSchedulerCannotCommitTwice,Passed,0.002
+15,Edit while scheduler is validating invalidates claim,editInvalidatesSchedulerClaim,Passed,0.001
+16,Duplicate ready event and channel event create one attempt,duplicateEventsCreateOneAttempt,Passed,0.001
+17,Expired worker loses lease and cannot finalize,expiredWorkerCannotFinalize,Passed,0.002
+18,Outage skips missed slots and retains absolute day deadline,outageSkipsMissedSlots,Passed,0.002
+19,Exact final expiry is excluded,finalExpiryIsExclusive,Passed,0.001
+20,Deferred retry releases worker and retains key and contact spacing,retryPreservesKeyAndSpacing,Passed,0.006
+21,Definitive rejection permits fallback and fences stale push,rejectionAllowsFallback,Passed,0.002
+22,Ambiguous result blocks blind fallback and later contacts,ambiguousResultBlocksFallback,Passed,0.002
+23,Retry exhaustion preserves failed record,retryExhaustionRetainsFailure,Passed,0.002
+24,Opt-out during retry prevents another attempt,optOutStopsRetry,Passed,0.002
+25,Two carts for the same shopper share the contact limit,cartsShareContactLimit,Passed,0.001
+26,Guest waits for login; duplicate merge does not add twice,guestMergeIsIdempotent,Passed,0.001
+27,Control records a fact without dispatch,controlSkipsDispatch,Passed,0.0
+28,Unavailable authority defers confirmation,authorityOutageDefersConfirmation,Passed,0.0
+29,Custom inactivity window and offsets,customScheduleHonorsOffsets,Passed,0.001
+30,Third position remains anchored to the edit across midnight,thirdSlotRemainsAnchored,Passed,0.001
+31,"23:00 edit triggers at 23:30, midnight and 23:00 next day",lateEditCrossesMidnight,Passed,0.002
+32,Checkout across midnight blocks later positions,checkoutAcrossMidnightBlocksReminders,Passed,0.001
+33,PENDING expires without a router and frees the next position,pendingExpiresWithoutRouter,Passed,0.001
+34,ROUTED expires without a worker and late delivery is harmless,routedExpiresWithoutWorker,Passed,0.001
+35,New slot cleans up expired work even if the watcher is delayed,schedulerCleansExpiredWork,Passed,0.001
+36,Only a matching confirmed failure restarts the full window once,paymentFailureResetsWindowOnce,Passed,0.002
+37,Late confirmation preserves the original second deadline,lateConfirmationKeepsDeadline,Passed,0.002
+38,"After-abandonment offsets 30, 60, 1440 translate to edit offsets 60, 90, 1470",abandonmentOffsetsTranslateToEditOffsets,Passed,0.004
+39,All 1440 edit minutes have the same three offsets and one abandonment,everyEditMinuteKeepsThreeSlots,Passed,0.179
+40,Guest merge keeps the larger quantity instead of adding it twice,mergeKeepsLargerQuantity,Passed,0.001
+41,Stale payment failure cannot release a newer checkout,staleFailureCannotReleaseCheckout,Passed,0.001
+42,Pilot claims push directly without publishing dispatch messages,pilotClaimsDirectly,Passed,0.003
+43,Pilot lease recovery fences the previous worker and retries in the database,pilotRecoversLostLease,Passed,0.002
+44,Pilot permanently rejected push never falls back to another channel,pilotDisablesFallback,Passed,0.001
+45,An edit before midnight resets the first deadline,midnightEditResetsDeadline,Passed,0.001
+46,A purchased cart ignores a late failure for its closed checkout,purchasedCartIgnoresFailure,Passed,0.0
+47,A cart edit wins a tie with its previous deadline,editWinsDeadlineTie,Passed,0.005
+48,Checkout at a due instant suppresses all subsequent slots,checkoutWinsDeadlineTie,Passed,0.001
+49,Simultaneous deadlines for distinct shoppers include both triggers,simultaneousShopperDeadlinesFire,Passed,0.001
+50,Consent changes at the last slot select SMS only when permitted,smsRequiresConsent,Passed,0.001
+51,A wrong timestamp must fail even with the correct count,wrongTimestampFailsVerification,Passed,0.017
+52,A second tick at the same instant never repeats a trigger,repeatedTickIsIdempotent,Passed,0.002
+53,A 22-minute pause keeps the original due time and preserves spacing,pausePreservesSpacing,Passed,0.002
+54,The fake clock rejects time travel,clockRejectsTimeTravel,Passed,0.001
+55,Fourth contact waits for the rolling daily boundary,dailyContactLimit,Passed,0.002
+56,Sixth contact waits for the rolling weekly boundary,weeklyContactLimit,Passed,0.001
+57,Campaign pauses after worker claim,campaignPauseAfterClaim,Passed,0.001
+58,Cart goes unavailable after worker claim,cartUnavailableAfterClaim,Passed,0.001
+59,Backoff boundaries for all four retry waits,retryBackoffBoundaries,Passed,0.001
+60,Retry jitter reaches both inclusive 20 percent boundaries,jitterBoundaries,Passed,0.002
+61,A fenced scheduler claim is rejected even before its old lease expires,schedulerTokenFencesOldClaim,Passed,0.002
+62,Two concurrent claims of the same route produce one owner,concurrentClaimsHaveOneOwner,Passed,0.004
+63,Planner leaves a claimed job for the worker to suppress,plannerPreservesWorkerClaim,Passed,0.001
+64,Crash in SENDING becomes UNKNOWN and stale worker cannot finish,sendingCrashBecomesUnknown,Passed,0.001
+65,Definitive rejection lets the same execution retry,confirmedRejectionAllowsRetry,Passed,0.001
+66,Expired UNKNOWN still accepts a confirmed outcome without resending,lateAcceptanceDoesNotResend,Passed,0.001
+67,Unverifiable outcome cannot block another cart 30 days later,unknownHoldEventuallyEnds,Passed,0.001
+68,Approved replay rechecks policy and permits only one extra attempt,approvedReplayAllowsOneAttempt,Passed,0.001
+69,"Controlled replay rejects expired, checkout-blocked and unknown jobs",unsafeReplayIsRejected,Passed,0.002
+70,A second cart waits for its shopper's UNKNOWN and wakes on resolution,secondCartWaitsForResolution,Passed,0.001
+71,Unresolved slots park once and expire without 30-second polling,unresolvedSlotsParkOnce,Passed,0.001
+72,Planner wins and suppresses unclaimed work only in the expanded path,expandedPlannerSuppressesUnclaimedWork,Passed,0.002
+73,Worker wins the claim before the cart edit reaches the planner,workerClaimWinsEditRace,Passed,0.0
+74,Live Cart Service rejects a stale execution while the edit event is queued,liveCartRejectsQueuedEdit,Passed,0.001
+75,Malformed cart goes to cart.changed.dlq with source metadata,malformedCartIsQuarantined,Passed,0.009
+76,Unsupported schema isolates the affected cart and preserves other traffic,unsupportedSchemaIsIsolated,Passed,0.001
+77,Invalid ready and channel records use separate DLQs and guarded replay,notificationDlqReplayIsGuarded,Passed,0.004
+78,Corrected cart replay restores the original deadline exactly once,repairRestoresDeadline,Passed,0.001
+79,Older DLQ replay cannot overwrite a newer revision,oldReplayCannotRewindPlan,Passed,0.001
+80,Malformed checkout blocks even a claimed execution until authoritative repair,malformedCheckoutBlocksClaim,Passed,0.001
+81,Scheduler alone requeues the retry at its exact deadline,schedulerRequeuesAtDeadline,Passed,0.001
+82,Watcher fences a crashed PROCESSING worker and recovers the lease,watcherRecoversProcessing,Passed,0.0
+83,Watcher moves expired SENDING to UNKNOWN and waits for reconciliation,watcherReconcilesSending,Passed,0.0
+84,A full retry batch leaves room for a new plan in the same scheduler pass,retryBacklogDoesNotStarvePlans,Passed,0.009
+85,Cart outage stops polling at the final window boundary,cartOutageStopsAtFinalExpiry,Passed,0.002
+86,Confirmation backs off and recovers within the window,confirmationBackoffRecovers,Passed,0.002
+87,Empty ACTIVE snapshot is quarantined before it can consume a revision,emptyActiveSnapshotIsQuarantined,Passed,0.002
+88,Conflicting same-revision payload is repaired from the live cart,sameRevisionConflictIsRepaired,Passed,0.001
+89,Replay after fifth invalid push uses email,invalidPushReplaysViaEmail,Passed,0.002
+90,Replay refused when only the invalid channel is permitted,invalidChannelBlocksReplay,Passed,0.001
+91,Wrong ready generation leaves the DLQ entry repairable,wrongGenerationKeepsReadyRecord,Passed,0.002
+92,Failed channel claim leaves the DLQ entry repairable,failedClaimKeepsChannelRecord,Passed,0.001
+93,Treatment survives a holdout change and a new edit,treatmentSurvivesEdit,Passed,0.001
+94,Control follows the shopper across carts while new shoppers use current config,controlFollowsShopperAcrossCarts,Passed,0.001

@@ -1,4 +1,6 @@
+target/
 build/
 .idea/
 *.iml
-.DS_Store
+reports/
+recovery.jar
