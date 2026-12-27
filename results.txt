@@ -1,53 +1,53 @@
 A. No checkout / Asia-Kolkata / synthetic data
-Dec 27 10:00:00  cart.changed         C101 v1 rev1 ACTIVE
-Dec 27 10:00:00  PLAN                 C101 due=Dec 27 10:30:00 control=false
-Dec 27 10:10:00  cart.changed         C101 v2 rev2 ACTIVE
-Dec 27 10:10:00  PLAN                 C101 due=Dec 27 10:40:00 control=false
-Dec 27 10:15:00  cart.changed         C101 v3 rev3 ACTIVE
-Dec 27 10:15:00  PLAN                 C101 due=Dec 27 10:45:00 control=false
-Dec 27 10:20:00  cart.changed         C101 v4 rev4 ACTIVE
-Dec 27 10:20:00  PLAN                 C101 due=Dec 27 10:50:00 control=false
-Dec 27 10:49:59  CHECK                triggers before threshold=0
-Dec 27 10:50:00  cart.abandoned       C101 v4 threshold=Dec 27 10:50:00
-Dec 27 10:50:00  NEXT_DUE             C101 #2 Dec 27 11:20:00
-Dec 27 10:50:00  notification.ready   C101/v4/#1
-Dec 27 10:50:00  notification.push    C101/v4/#1 route=1
-Dec 27 10:50:00  SENDING              C101/v4/#1 simulated attempt 1
-Dec 27 10:50:00  WOULD_FIRE           C101/v4/#1 PUSH due=Dec 27 10:50:00 lag=0s  Hi U101, your cart contains {SKU101=2}
-Dec 27 11:20:00  NEXT_DUE             C101 #3 Dec 28 10:20:00
-Dec 27 11:20:00  notification.ready   C101/v4/#2
-Dec 27 11:20:00  notification.email   C101/v4/#2 route=1
-Dec 27 11:20:00  SENDING              C101/v4/#2 simulated attempt 1
-Dec 27 11:20:00  WOULD_FIRE           C101/v4/#2 EMAIL due=Dec 27 11:20:00 lag=0s  Hi U101, your cart contains {SKU101=2}
-Dec 28 10:20:00  notification.ready   C101/v4/#3
-Dec 28 10:20:00  notification.email   C101/v4/#3 route=1
-Dec 28 10:20:00  SENDING              C101/v4/#3 simulated attempt 1
-Dec 28 10:20:00  WOULD_FIRE           C101/v4/#3 EMAIL due=Dec 28 10:20:00 lag=0s  Hi U101, your cart contains {SKU101=2}
+Dec 23 10:00:00  cart.changed         C101 v1 rev1 ACTIVE
+Dec 23 10:00:00  PLAN                 C101 due=Dec 23 10:30:00 control=false
+Dec 23 10:10:00  cart.changed         C101 v2 rev2 ACTIVE
+Dec 23 10:10:00  PLAN                 C101 due=Dec 23 10:40:00 control=false
+Dec 23 10:15:00  cart.changed         C101 v3 rev3 ACTIVE
+Dec 23 10:15:00  PLAN                 C101 due=Dec 23 10:45:00 control=false
+Dec 23 10:20:00  cart.changed         C101 v4 rev4 ACTIVE
+Dec 23 10:20:00  PLAN                 C101 due=Dec 23 10:50:00 control=false
+Dec 23 10:49:59  CHECK                triggers before threshold=0
+Dec 23 10:50:00  cart.abandoned       C101 v4 threshold=Dec 23 10:50:00
+Dec 23 10:50:00  NEXT_DUE             C101 #2 Dec 23 11:20:00
+Dec 23 10:50:00  notification.ready   C101/v4/#1
+Dec 23 10:50:00  notification.push    C101/v4/#1 route=1
+Dec 23 10:50:00  SENDING              C101/v4/#1 simulated attempt 1
+Dec 23 10:50:00  WOULD_FIRE           C101/v4/#1 PUSH due=Dec 23 10:50:00 lag=0s  Hi U101, your cart contains {SKU101=2}
+Dec 23 11:20:00  NEXT_DUE             C101 #3 Dec 24 10:20:00
+Dec 23 11:20:00  notification.ready   C101/v4/#2
+Dec 23 11:20:00  notification.email   C101/v4/#2 route=1
+Dec 23 11:20:00  SENDING              C101/v4/#2 simulated attempt 1
+Dec 23 11:20:00  WOULD_FIRE           C101/v4/#2 EMAIL due=Dec 23 11:20:00 lag=0s  Hi U101, your cart contains {SKU101=2}
+Dec 24 10:20:00  notification.ready   C101/v4/#3
+Dec 24 10:20:00  notification.email   C101/v4/#3 route=1
+Dec 24 10:20:00  SENDING              C101/v4/#3 simulated attempt 1
+Dec 24 10:20:00  WOULD_FIRE           C101/v4/#3 EMAIL due=Dec 24 10:20:00 lag=0s  Hi U101, your cart contains {SKU101=2}
 Confirmed=1  executions=3  WOULD_FIRE=3  actual sends=0
 
 B. Checkout after worker claim / same cart in a separate run
-Dec 27 10:00:00  cart.changed         C101 v1 rev1 ACTIVE
-Dec 27 10:00:00  PLAN                 C101 due=Dec 27 10:30:00 control=false
-Dec 27 10:10:00  cart.changed         C101 v2 rev2 ACTIVE
-Dec 27 10:10:00  PLAN                 C101 due=Dec 27 10:40:00 control=false
-Dec 27 10:15:00  cart.changed         C101 v3 rev3 ACTIVE
-Dec 27 10:15:00  PLAN                 C101 due=Dec 27 10:45:00 control=false
-Dec 27 10:20:00  cart.changed         C101 v4 rev4 ACTIVE
-Dec 27 10:20:00  PLAN                 C101 due=Dec 27 10:50:00 control=false
-Dec 27 10:49:59  CHECK                triggers before threshold=0
-Dec 27 10:50:00  cart.abandoned       C101 v4 threshold=Dec 27 10:50:00
-Dec 27 10:50:00  NEXT_DUE             C101 #2 Dec 27 11:20:00
-Dec 27 10:50:00  notification.ready   C101/v4/#1
-Dec 27 10:50:00  notification.push    C101/v4/#1 route=1
-Dec 27 10:50:00  SENDING              C101/v4/#1 simulated attempt 1
-Dec 27 10:50:00  WOULD_FIRE           C101/v4/#1 PUSH due=Dec 27 10:50:00 lag=0s  Hi U101, your cart contains {SKU101=2}
-Dec 27 11:20:00  NEXT_DUE             C101 #3 Dec 28 10:20:00
-Dec 27 11:20:00  notification.ready   C101/v4/#2
-Dec 27 11:20:00  notification.email   C101/v4/#2 route=1
-Dec 27 11:20:00  CHECKOUT             block committed, event still queued
-Dec 27 11:20:00  SUPPRESSED           C101/v4/#2 cart or policy changed
-Dec 27 11:20:00  cart.changed         C101 v4 rev5 CHECKOUT
-Dec 27 11:21:00  cart.changed         C101 v4 rev6 PURCHASED
+Dec 23 10:00:00  cart.changed         C101 v1 rev1 ACTIVE
+Dec 23 10:00:00  PLAN                 C101 due=Dec 23 10:30:00 control=false
+Dec 23 10:10:00  cart.changed         C101 v2 rev2 ACTIVE
+Dec 23 10:10:00  PLAN                 C101 due=Dec 23 10:40:00 control=false
+Dec 23 10:15:00  cart.changed         C101 v3 rev3 ACTIVE
+Dec 23 10:15:00  PLAN                 C101 due=Dec 23 10:45:00 control=false
+Dec 23 10:20:00  cart.changed         C101 v4 rev4 ACTIVE
+Dec 23 10:20:00  PLAN                 C101 due=Dec 23 10:50:00 control=false
+Dec 23 10:49:59  CHECK                triggers before threshold=0
+Dec 23 10:50:00  cart.abandoned       C101 v4 threshold=Dec 23 10:50:00
+Dec 23 10:50:00  NEXT_DUE             C101 #2 Dec 23 11:20:00
+Dec 23 10:50:00  notification.ready   C101/v4/#1
+Dec 23 10:50:00  notification.push    C101/v4/#1 route=1
+Dec 23 10:50:00  SENDING              C101/v4/#1 simulated attempt 1
+Dec 23 10:50:00  WOULD_FIRE           C101/v4/#1 PUSH due=Dec 23 10:50:00 lag=0s  Hi U101, your cart contains {SKU101=2}
+Dec 23 11:20:00  NEXT_DUE             C101 #3 Dec 24 10:20:00
+Dec 23 11:20:00  notification.ready   C101/v4/#2
+Dec 23 11:20:00  notification.email   C101/v4/#2 route=1
+Dec 23 11:20:00  CHECKOUT             block committed, event still queued
+Dec 23 11:20:00  SUPPRESSED           C101/v4/#2 cart or policy changed
+Dec 23 11:20:00  cart.changed         C101 v4 rev5 CHECKOUT
+Dec 23 11:21:00  cart.changed         C101 v4 rev6 PURCHASED
 Confirmed=1  executions=2  WOULD_FIRE=1  actual sends=0
 
 
@@ -151,7 +151,7 @@ Thanks for using JUnit! Support its development at https://junit.org/sponsoring
       ├─ 93  Treatment survives a holdout change and a new edit ✔
       └─ 94  Control follows the shopper across carts while new shoppers use current conf... ✔
 
-Test run finished after 341 ms
+Test run finished after 332 ms
 [         2 containers found      ]
 [         0 containers skipped    ]
 [         2 containers started    ]

@@ -1,5 +1,7 @@
 # Abandoned cart recovery — JUnit 5 validation
 
+The fake clock starts on 23 December 2026 at 10:00 IST. The C101 trace is repeatable. JUnit execution times can vary.
+
 ## Run from source in IntelliJ IDEA
 
 1. Extract into a new folder so the previous ValidationMain.java cannot remain in the test sources. Choose **File → Open** and select the extracted abandoned-cart/pom.xml. Open it as a Maven project.
@@ -25,7 +27,7 @@ Surefire writes reports to target/surefire-reports. To run the JUnit suite again
 
 ## Run the packaged snapshot
 
-The standalone JAR includes its own console launcher. The Maven project only needs JUnit Jupiter. It runs without Maven. Source edits do not change this JAR. Use IntelliJ or Maven to test your edits.
+Use `mvn test` for source verification. The `verify` argument belongs to the standalone JAR. Its entry point is `packaging/recovery/ValidationMain.java`, outside Maven’s source folders so IntelliJ needs no console dependency. The standalone JAR includes its own console launcher. The Maven project only needs JUnit Jupiter. It runs without Maven. Source edits do not change this JAR. Use IntelliJ or Maven to test your edits.
 
     java -jar recovery-junit5.jar junit --reports-dir=reports
     java -jar recovery-junit5.jar verify
