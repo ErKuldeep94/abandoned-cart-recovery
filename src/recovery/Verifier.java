@@ -74,6 +74,7 @@ final class Verifier {
         verifyEarlySuppression();
         verifyDeadLetterQueues();
         verifyPollingLoops();
+        verifyRegressions();
         System.out.printf("%d of %d scenarios passed (%d failed). No messages sent.%n", count-failed, count, failed);
         if (failed != 0) throw new AssertionError(failed + " verification scenarios failed");
     }
@@ -780,6 +781,107 @@ final class Verifier {
             p.workers.drain();
             check(p.db.triggers.containsKey(new Key("NEW",1,1)),"new work delayed");
             p.tick(); check(p.db.retries.isEmpty(),"backlog not drained");
+        });
+    }
+
+    private static Pipeline invalidOnFifthAttempt() {
+        Pipeline p = cart();
+        Fault retry = Fault.RETRYABLE;
+        faults(p, retry, retry, retry, retry, Fault.INVALID_DESTINATION);
+        p.advance(3150);
+        check(p.db.executions.get(FIRST).state == Status.FAILED, "expected exhausted job");
+        return p;
+    }
+
+    private void verifyRegressions() {
+        test("Cart outage stops polling at the final window boundary", () -> {
+            Pipeline p = cart();
+            p.carts.readable = false;
+            p.advance(30 * 3600);
+            check(p.db.deadlines.isEmpty(), "expired plan still scheduled");
+            int logs = p.db.log.size();
+            p.advance(7 * 86400);
+            check(p.db.log.size() == logs && p.db.facts.isEmpty(), "expired plan still running");
+            times(p);
+        });
+        test("Confirmation backs off and recovers within the window", () -> {
+            Pipeline p = cart();
+            p.carts.readable = false;
+            p.advance(1830);
+            check(p.db.plans.get("C").wake.equals(START.plusSeconds(1890)), "second delay should be 60s");
+            p.carts.readable = true;
+            p.advance(1889); times(p);
+            p.advance(1890); times(p,1890);
+            check(p.db.facts.size() == 1, "missing confirmation");
+        });
+        test("Empty ACTIVE snapshot is quarantined before it can consume a revision", () -> {
+            Pipeline p = new Pipeline();
+            Cart live = p.carts.put("C","U","A",1);
+            p.planner.accept(new Cart("C","U",1,1,START,State.ACTIVE,Map.of()));
+            check(p.db.plans.isEmpty() && p.db.dlq.blocked("C"), "malformed snapshot admitted");
+            check(p.db.dlq.replayCart(p.db.dlq.entries().get(0),live,p.carts,p.planner), "repair failed");
+            p.advance(1800); times(p,1800);
+        });
+        test("Conflicting same-revision payload is repaired from the live cart", () -> {
+            Pipeline p = new Pipeline();
+            Cart live = p.carts.put("C","U","A",1);
+            p.planner.accept(new Cart("C","U",1,1,START,State.ACTIVE,Map.of("B",2)));
+            p.ingest();
+            check(p.db.dlq.blocked("C"), "conflict ignored");
+            check(p.db.dlq.replayCart(p.db.dlq.entries().get(0),live,p.carts,p.planner), "repair failed");
+            p.planner.accept(live);
+            check(p.db.plans.get("C").cart.equals(live) && p.db.dlq.entries().isEmpty(), "bad repair");
+            p.advance(1800); times(p,1800);
+        });
+        test("Replay after fifth invalid push uses email", () -> {
+            Pipeline p = invalidOnFifthAttempt();
+            check(p.workers.replay(FIRST,true), "email replay rejected");
+            p.tick(); times(p,3150);
+            check(p.db.triggers.get(FIRST).channel() == Channel.EMAIL, "invalid push reused");
+        });
+        test("Replay refused when only the invalid channel is permitted", () -> {
+            Pipeline p = invalidOnFifthAttempt();
+            p.policy.permissions.put("U",Set.of(Channel.PUSH));
+            check(!p.workers.replay(FIRST,true), "invalid channel admitted");
+            times(p);
+        });
+        test("Wrong ready generation leaves the DLQ entry repairable", () -> {
+            Pipeline p = cart();
+            p.jump(1800); p.scheduler.runDue();
+            Ready good = p.db.ready.remove();
+            p.workers.route(new Ready(FIRST,-1));
+            var q = p.db.dlq;
+            var entry = q.entries().get(0);
+            check(!q.replayNotification(entry,new Ready(FIRST,99),p.workers), "false success");
+            check(q.entries().contains(entry) && q.replayNotification(entry,good,p.workers), "lost record");
+            p.tick(); times(p,1800);
+        });
+        test("Failed channel claim leaves the DLQ entry repairable", () -> {
+            Pipeline p = cart();
+            Route good = pending(p);
+            p.workers.claimFrom(Channel.PUSH,new Route(FIRST,0,null));
+            var q = p.db.dlq;
+            var entry = q.entries().get(0);
+            check(!q.replayNotification(entry,new Route(FIRST,99,Channel.PUSH),p.workers), "false success");
+            check(q.entries().contains(entry) && q.replayNotification(entry,good,p.workers), "lost claim");
+            times(p,1800);
+        });
+        test("Treatment survives a holdout change and a new edit", () -> {
+            Pipeline p = cart();
+            p.policy.holdoutPercent = 100;
+            p.carts.put("C","U","A",2);
+            p.advance(1800); times(p,1800);
+            check(!p.db.plans.get("C").control, "treatment changed");
+        });
+        test("Control follows the shopper across carts while new shoppers use current config", () -> {
+            Pipeline p = new Pipeline();
+            p.policy.holdoutPercent = 100;
+            p.carts.put("C","U","A",1); p.ingest();
+            p.policy.holdoutPercent = 0;
+            p.carts.put("D","U","A",1); p.carts.put("E","V","A",1);
+            p.advance(1800);
+            check(p.db.plans.get("D").control && !p.db.plans.get("E").control, "assignment drift");
+            check(p.db.triggers.keySet().equals(Set.of(new Key("E",1,1))), "wrong audience");
         });
     }
 }

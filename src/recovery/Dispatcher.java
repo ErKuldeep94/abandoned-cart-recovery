@@ -26,19 +26,20 @@ final class Dispatcher {
         this.reconciler = new Reconciler(this, db);
     }
 
-    void route(Ready message) {
+    boolean route(Ready message) {
         if (!db.pilot && !db.dlq.consume(DeadLetterQueue.READY, String.valueOf(message.key()), 1, message,
-                !DeadLetterQueue.valid(message.key()) || message.expectedRoute() < 0 ? "Invalid ready record" : null)) return;
+                !DeadLetterQueue.valid(message.key()) || message.expectedRoute() < 0 ? "Invalid ready record" : null)) return false;
         Execution e = db.executions.get(message.key());
         if (e == null || e.state != Status.PENDING || e.generation != message.expectedRoute()
-                || db.expireIfDue(e)) return;
+                || db.expireIfDue(e)) return false;
         for (Channel ch : e.slot.priority()) {
             if (!e.excluded.contains(ch) && policy.allowed(e.cart.user(), ch)) {
                 db.route(e, ch);
-                return;
+                return true;
             }
         }
         db.finish(e, Status.SUPPRESSED, "no eligible channel");
+        return true;
     }
 
     // Shares the claim lock so suppression and a worker claim cannot both win.
@@ -122,10 +123,10 @@ final class Dispatcher {
 
     void reject(Execution e, Fault result) {
         if (db.expireIfDue(e)) return;
+        if (result == Fault.INVALID_DESTINATION) e.excluded.add(e.route.channel());
         if (e.attempts >= MAX_ATTEMPTS) {
             db.finish(e, Status.FAILED, "retry budget exhausted");
         } else if (result == Fault.INVALID_DESTINATION) {
-            e.excluded.add(e.route.channel());
             if (db.pilot) db.finish(e, Status.FAILED, "pilot has no fallback channel");
             else db.publish(e);
         } else {

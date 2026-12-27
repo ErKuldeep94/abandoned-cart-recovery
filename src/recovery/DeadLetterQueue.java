@@ -51,7 +51,7 @@ final class DeadLetterQueue {
         Cart live = carts.read(correction.id());
         if (live == null || live.revision() < correction.revision()
                 || (live.revision() == correction.revision() && !live.equals(correction))) return false;
-        planner.accept(live);
+        planner.restore(live);
         pending.remove(entry);
         if (identified) holds.compute(key, (k,n) -> n == 1 ? null : n-1);
         else paused = false;
@@ -64,11 +64,13 @@ final class DeadLetterQueue {
         if (corrected instanceof Ready ready && READY.equals(entry.topic())
                 && valid(ready.key()) && ready.expectedRoute() >= 0
                 && ready.key().toString().equals(entry.key())) {
-            workers.route(ready);
+            if (!workers.route(ready)) return false;
         } else if (corrected instanceof Route route && valid(route.key()) && route.generation() > 0
                 && route.channel() != null && topic(route.channel()).equals(entry.topic())
                 && route.key().toString().equals(entry.key())) {
-            workers.complete(workers.claim(route));
+            Claim claim = workers.claim(route);
+            if (claim == null) return false;
+            workers.complete(claim);
         } else return false;
         pending.remove(entry);
         db.audit("DLQ_REPAIRED", entry.key());

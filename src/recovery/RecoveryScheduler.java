@@ -31,20 +31,37 @@ final class RecoveryScheduler {
         return p.cart.editedAt().plus(schedule.slots().get(index).offset());
     }
 
+    private Instant lastExpiry(Plan p) {
+        int last = schedule.slots().size() - 1;
+        Instant cutoff = due(p,last).plus(Duration.ofHours(12));
+        Instant end = due(p,last).plus(schedule.slots().get(last).grace());
+        return end.isBefore(cutoff) ? end : cutoff;
+    }
+
     void complete(Candidate candidate) {
         Plan p = candidate.plan();
         Cart cart = p.cart;
         if (db.plans.get(cart.id()) != p || candidate.token() != p.checkToken
                 || !db.now().isBefore(candidate.until())) return;
         p.checkToken++; // Consume the claim, including when validation fails.
+        Instant end = lastExpiry(p);
+        if (!db.now().isBefore(end)) {
+            reconciler.forgetPlan(p);
+            db.schedule(p, null);
+            db.audit("PLAN_EXPIRED", cart.id());
+            return;
+        }
         if (!db.pilot && db.dlq.blocked(cart.id())) {
             db.audit("QUARANTINE_HOLD", cart.id());
             return;
         }
         if (!p.confirmed) {
             if (!carts.readable) {
+                long seconds = Math.min(300L, 30L << Math.min(4, p.confirmationFailures++));
+                Instant retry = db.now().plusSeconds(seconds);
+                db.schedule(p, retry.isBefore(end) ? retry : end);
                 db.audit("DEFER_CONFIRM", cart.id());
-                return; // claim timeout is the next check time
+                return;
             }
             if (!carts.matches(cart)) {
                 db.schedule(p, null); // The newer source event will install its own deadline.

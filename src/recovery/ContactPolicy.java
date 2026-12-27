@@ -18,6 +18,12 @@ final class ContactPolicy {
     int holdoutPercent;
 
 
+    // One policy instance models a single experiment for the lifetime of this run.
+    private final Map<String,Boolean> assignments = new HashMap<>();
+    boolean assignment(String user) {
+        return user != null && assignments.computeIfAbsent(user, this::control);
+    }
+
     boolean control(String user) {
         return user != null && Math.floorMod(("experiment-v1/" + user).hashCode(),100) < holdoutPercent;
     }

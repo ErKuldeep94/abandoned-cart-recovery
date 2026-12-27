@@ -10,7 +10,8 @@ final class Pipeline {
     private static final java.time.format.DateTimeFormatter TIME = java.time.format.DateTimeFormatter
         .ofPattern("MMM dd HH:mm:ss", java.util.Locale.ENGLISH).withZone(ZONE);
     static String display(Instant time) { return TIME.format(time); }
-    static final Instant START = Instant.parse("2026-12-23T04:30:00Z"); // 10:00 IST
+    // Read the calendar once per run. Only the fake clock advances after startup.
+    static final Instant START = LocalDate.now(ZONE).atTime(10, 0).atZone(ZONE).toInstant();
     final FakeClock clock = new FakeClock(START);
     final RecoveryStore db = new RecoveryStore(clock);
     final ContactPolicy policy = new ContactPolicy();

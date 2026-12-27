@@ -12,6 +12,7 @@ final class RecoveryStore {
         final boolean control;
         int index;                 // zero-based, unlike the external position
         boolean confirmed;
+        int confirmationFailures;
         Instant wake;
         long checkToken;
         Plan(Cart cart, boolean control) { this.cart = cart; this.control = control; }
