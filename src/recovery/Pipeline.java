@@ -26,8 +26,8 @@ final class Pipeline {
     Pipeline(Schedule schedule, java.util.random.RandomGenerator random) {
         workers = new Dispatcher(db, carts, policy, random);
         planner = new PlanningConsumer(db, schedule, policy, workers);
-        scheduler = new RecoveryScheduler(db, carts, schedule, workers);
-        watcher = new RecoveryWatcher(db, workers);
+        scheduler = new RecoveryScheduler(db, carts, schedule, workers.reconciler);
+        watcher = new RecoveryWatcher(db, workers.reconciler);
     }
 
     void ingest() {
@@ -40,9 +40,11 @@ final class Pipeline {
             watcher.runDue(); // Close expired work before admitting the next slot.
             scheduler.runDue();
             workers.drain();
-        } while (db.due(db.recoveryTimers) || db.due(db.retries)
-            || (workers.reconciler.nextWake() != null && !workers.reconciler.nextWake().isAfter(db.now()))
-            || (!db.deadlines.isEmpty() && !db.deadlines.first().wake.isAfter(db.now())));
+        } while (!nextWakeUp().isAfter(db.now()));
+    }
+
+    private Instant nextWakeUp() {
+        return db.nextWakeUp(workers.reconciler.nextWake());
     }
 
     void jump(long seconds) { clock.moveTo(START.plusSeconds(seconds)); }
@@ -52,15 +54,8 @@ final class Pipeline {
         if (target.isBefore(db.now())) throw new IllegalArgumentException("Time moved backwards");
         tick();
         while (db.now().isBefore(target)) {
-            Instant next = target;
-            if (!db.deadlines.isEmpty() && db.deadlines.first().wake.isBefore(next))
-                next = db.deadlines.first().wake;
-            if (!db.recoveryTimers.isEmpty() && db.recoveryTimers.first().wake.isBefore(next))
-                next = db.recoveryTimers.first().wake;
-            if (!db.retries.isEmpty() && db.retries.first().wake.isBefore(next))
-                next = db.retries.first().wake;
-            Instant reconciliation = workers.reconciler.nextWake();
-            if (reconciliation != null && reconciliation.isBefore(next)) next = reconciliation;
+            Instant next = nextWakeUp();
+            if (target.isBefore(next)) next = target;
             if (!next.isAfter(db.now())) throw new IllegalStateException("Time did not advance");
             clock.moveTo(next);
             tick();

@@ -58,6 +58,27 @@ final class Verifier {
         p.workers.faults.put(FIRST, new ArrayDeque<>(List.of(faults)));
     }
     private void suite() {
+        verifyCartLifecycle();
+        verifyClaimsAndDeadlines();
+        verifyRetriesAndFallback();
+        verifyEligibilityAndTiming();
+        verifyExpiryAndPaymentRecovery();
+        verifySchedulingAndCartRevisions();
+        verifyPilot();
+        verifyClockAndEventOrdering();
+        verifyContactLimitsAndBackoff();
+        verifyConcurrentClaims();
+        verifyProviderReconciliation();
+        verifyControlledReplay();
+        verifyShopperHolds();
+        verifyEarlySuppression();
+        verifyDeadLetterQueues();
+        verifyPollingLoops();
+        System.out.printf("%d of %d scenarios passed (%d failed). No messages sent.%n", count-failed, count, failed);
+        if (failed != 0) throw new AssertionError(failed + " verification scenarios failed");
+    }
+
+    private void verifyCartLifecycle() {
         test("No cart on read; zero quantity does not create a cart", () -> {
             Pipeline p = new Pipeline();
             check(p.carts.read("C") == null && p.carts.put("C","U","A",0) == null, "phantom cart");
@@ -107,6 +128,9 @@ final class Verifier {
             Pipeline p=cart(); p.carts.transition("C",State.RESUMED); p.advance(4000);
             p.carts.put("C","U","A",2); p.advance(5800); times(p,5800);
         });
+    }
+
+    private void verifyClaimsAndDeadlines() {
         test("10:29 edit delayed until 10:31 invalidates 10:30 fact", () -> {
             Pipeline p=cart(); p.jump(1740); p.carts.put("C","U","A",2);
             p.jump(1800); p.scheduler.runDue();
@@ -145,6 +169,9 @@ final class Verifier {
             Pipeline p=cart(); p.jump(108000); p.tick(); times(p);
             check(p.db.executions.isEmpty(),"expired work");
         });
+    }
+
+    private void verifyRetriesAndFallback() {
         test("Deferred retry releases worker and retains key and contact spacing", () -> {
             Pipeline p=cart(); faults(p,Fault.RETRYABLE); p.advance(1800);
             check(p.db.executions.get(FIRST).state==Status.RETRY_WAIT,"worker still held");
@@ -173,6 +200,9 @@ final class Verifier {
             p.policy.permissions.put("U",Set.of()); p.advance(1830); times(p);
             check(p.db.executions.get(FIRST).attempts==1,"retry after opt-out");
         });
+    }
+
+    private void verifyEligibilityAndTiming() {
         test("Two carts for the same shopper share the contact limit", () -> {
             Pipeline p=cart(); p.carts.put("D","U","B",1); p.advance(1800); times(p,1800);
         });
@@ -208,6 +238,9 @@ final class Verifier {
             p.advance(50000); p.carts.transition("C",State.CHECKOUT);
             p.advance(135000); times(p,48600);
         });
+    }
+
+    private void verifyExpiryAndPaymentRecovery() {
         test("PENDING expires without a router and frees the next position", () -> {
             Pipeline p=cart(); p.jump(1800); p.scheduler.runDue();
             check(p.db.executions.get(FIRST).state==Status.PENDING,"pending");
@@ -234,6 +267,9 @@ final class Verifier {
             p.advance(3799); times(p); p.advance(3800); times(p,3800);
             check(p.db.triggers.containsKey(new Key("C",2,1)),"new version");
         });
+    }
+
+    private void verifySchedulingAndCartRevisions() {
         test("Late confirmation preserves the original second deadline", () -> {
             Pipeline p=cart(); p.jump(1920); p.tick(); times(p,1920);
             p.advance(3600); times(p,1920);
@@ -266,6 +302,9 @@ final class Verifier {
             check(!p.carts.confirmedFailure("C",2),"old checkout");
             p.advance(86400); times(p);
         });
+    }
+
+    private void verifyPilot() {
         test("Pilot claims push directly without publishing dispatch messages", () -> {
             Pipeline p=cart(); p.db.pilot=true; p.advance(90000); times(p,1800,3600,86400);
             check(p.db.triggers.values().stream().allMatch(t->t.channel()==Channel.PUSH),"pilot routes");
@@ -283,6 +322,9 @@ final class Verifier {
             check(p.db.executions.get(FIRST).state==Status.FAILED,"failed push");
             check(!p.workers.replay(FIRST,true),"replayed a known invalid push destination");
         });
+    }
+
+    private void verifyClockAndEventOrdering() {
         test("An edit before midnight resets the first deadline", () -> {
             Pipeline p=new Pipeline(); p.jump(46800); p.carts.put("C","U","A",1);
             p.advance(48000); p.carts.put("C","U","A",2);
@@ -336,6 +378,9 @@ final class Verifier {
             try { p.jump(0); throw new AssertionError("Clock rewound"); }
             catch (IllegalArgumentException expected) { times(p,1800); }
         });
+    }
+
+    private void verifyContactLimitsAndBackoff() {
         test("Fourth contact waits for the rolling daily boundary", () -> {
             Pipeline p = cart();
             for (long t : new long[]{-84590,-80000,-72000}) p.policy.record("U", START.plusSeconds(t));
@@ -389,6 +434,9 @@ final class Verifier {
                 times(p,at);
             }
         });
+    }
+
+    private void verifyConcurrentClaims() {
         test("A fenced scheduler claim is rejected even before its old lease expires", () -> {
             Pipeline p = cart(); p.jump(1800);
             var frozen = p.scheduler.claim();
@@ -425,6 +473,9 @@ final class Verifier {
             p.workers.complete(claim); times(p);
             check(e.state == Status.SUPPRESSED && e.attempts == 0, "worker missed checkout block");
         });
+    }
+
+    private void verifyProviderReconciliation() {
         test("Crash in SENDING becomes UNKNOWN and stale worker cannot finish", () -> {
             Pipeline p = cart(); Claim claim = p.workers.claim(pending(p));
             check(p.workers.beginSubmission(claim), "submission did not start");
@@ -457,6 +508,9 @@ final class Verifier {
             p.carts.put("NEW","U","A",1); p.advance(30L * 86400 + 1800);
             times(p,30L * 86400 + 1800);
         });
+    }
+
+    private void verifyControlledReplay() {
         test("Approved replay rechecks policy and permits only one extra attempt", () -> {
             Pipeline p = cart(); faults(p, Collections.nCopies(5,Fault.RETRYABLE).toArray(Fault[]::new));
             p.advance(3150); times(p);
@@ -485,6 +539,9 @@ final class Verifier {
                 check(!p.workers.replay(FIRST,true), "replayed " + reason); times(p);
             }
         });
+    }
+
+    private void verifyShopperHolds() {
         test("A second cart waits for its shopper's UNKNOWN and wakes on resolution", () -> {
             Pipeline p = cart();
             faults(p,Fault.AMBIGUOUS);
@@ -522,6 +579,9 @@ final class Verifier {
                 "expected one deferral per second-cart slot");
             check(p.db.deadlines.isEmpty() && p.db.recoveryTimers.isEmpty() && p.db.retries.isEmpty(), "unnecessary work left scheduled");
         });
+    }
+
+    private void verifyEarlySuppression() {
         test("Planner wins and suppresses unclaimed work only in the expanded path", () -> {
             for (Status state : List.of(Status.PENDING, Status.ROUTED, Status.RETRY_WAIT)) {
                 Pipeline p = cart();
@@ -598,6 +658,9 @@ final class Verifier {
             times(p,3601);
             check(p.db.triggers.containsKey(new Key("C",2,1)), "new activity was not scheduled");
         });
+    }
+
+    private void verifyDeadLetterQueues() {
         test("Malformed cart goes to cart.changed.dlq with source metadata", () -> {
             Pipeline p = new Pipeline();
             p.carts.changes.add(new Cart("C","U",1,1,null,State.ACTIVE,Map.of("A",1)));
@@ -677,6 +740,9 @@ final class Verifier {
             p.advance(3600); times(p);
             check(p.db.executions.get(FIRST).attempts==0 && p.db.plans.get("C").wake==null, "checkout leaked");
         });
+    }
+
+    private void verifyPollingLoops() {
         test("Scheduler alone requeues the retry at its exact deadline", () -> {
             Pipeline p = cart(); faults(p,Fault.RETRYABLE); p.advance(1800);
             check(p.db.retries.size()==1 && p.db.recoveryTimers.isEmpty(), "wrong timer index");
@@ -715,7 +781,5 @@ final class Verifier {
             check(p.db.triggers.containsKey(new Key("NEW",1,1)),"new work delayed");
             p.tick(); check(p.db.retries.isEmpty(),"backlog not drained");
         });
-        System.out.printf("%d of %d scenarios passed (%d failed). No messages sent.%n", count-failed, count, failed);
-        if (failed != 0) throw new AssertionError(failed + " verification scenarios failed");
     }
 }

@@ -30,13 +30,10 @@ final class Reconciler {
     }
 
     void markUnknown(Execution execution) {
-        execution.token++;
-        execution.state = Status.UNKNOWN;
-        db.wakeAt(execution, null);
+        db.markUnknown(execution);
         Pending entry = new Pending(execution, execution.attempts, execution.submissionAt.plus(MAX_HOLD));
         pending.put(execution.key, entry);
         timeouts.add(entry);
-        db.audit("UNKNOWN", execution.key);
     }
 
     boolean hasOutstanding(String shopper) {
@@ -51,9 +48,7 @@ final class Reconciler {
     void parkExecution(Execution execution) {
         boolean added = waitingExecutions.computeIfAbsent(execution.cart.user(), key -> new HashSet<>())
             .add(execution);
-        execution.state = Status.RETRY_WAIT;
-        execution.token++;
-        db.wakeAt(execution, execution.expires);
+        db.waitForRetry(execution, execution.expires);
         if (added) db.audit("DEFER_SHOPPER", execution.key);
     }
 
@@ -81,7 +76,7 @@ final class Reconciler {
         Set<Execution> waiting = waitingExecutions.remove(shopper);
         if (waiting != null) {
             for (Execution job : waiting)
-                if (job.state == Status.RETRY_WAIT) db.wakeAt(job, db.now());
+                db.resumeWaiting(job);
         }
         Plan plan = waitingPlans.remove(execution.cart.id());
         if (plan != null && db.plans.get(plan.cart.id()) == plan) db.schedule(plan, db.now());

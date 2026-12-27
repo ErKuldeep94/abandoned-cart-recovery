@@ -11,12 +11,12 @@ final class RecoveryScheduler {
     private final RecoveryStore db;
     private final CartService carts;
     private final Schedule schedule;
-    private final Dispatcher workers;
+    private final Reconciler reconciler;
 
 
-    RecoveryScheduler(RecoveryStore db, CartService carts, Schedule schedule, Dispatcher workers) {
+    RecoveryScheduler(RecoveryStore db, CartService carts, Schedule schedule, Reconciler reconciler) {
 
-        this.db = db; this.carts = carts; this.schedule = schedule; this.workers = workers;
+        this.db = db; this.carts = carts; this.schedule = schedule; this.reconciler = reconciler;
     }
 
     Candidate claim() {
@@ -77,10 +77,10 @@ final class RecoveryScheduler {
         Execution previous = db.active.get(cart.id());
         if (db.now().isBefore(effectiveExpiry) && previous != null
                 && (previous.state == Status.SENDING || previous.state == Status.UNKNOWN)) {
-            workers.reconciler.parkPlan(p, effectiveExpiry);
+            reconciler.parkPlan(p, effectiveExpiry);
             return;
         }
-        workers.reconciler.forgetPlan(p);
+        reconciler.forgetPlan(p);
         int index = p.index++;
         db.schedule(p, p.index == size ? null : due(p,p.index));
         if (p.wake != null) db.audit("NEXT_DUE", cart.id() + " #" + (p.index + 1) + " " + Pipeline.display(p.wake));
@@ -106,9 +106,8 @@ final class RecoveryScheduler {
         }
         for (int i = 0; i < BATCH_SIZE && db.due(db.retries); i++) {
             Execution e = db.retries.first();
-            workers.reconciler.forgetWaiting(e);
-            if (!db.now().isBefore(e.expires)) db.finish(e, Status.EXPIRED, "retry window closed");
-            else workers.requeue(e);
+            reconciler.forgetWaiting(e);
+            if (!db.expireIfDue(e)) db.requeue(e);
         }
     }
 }

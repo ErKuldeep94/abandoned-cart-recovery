@@ -13,7 +13,6 @@ final class Dispatcher {
     private final ContactPolicy policy;
     private static final long[] BACKOFF_SECONDS = {30, 120, 300, 900};
     private static final int MAX_ATTEMPTS = 5;
-    private static final Duration WORKER_LEASE = Duration.ofSeconds(60);
     private static final Duration VALIDATION_RETRY = Duration.ofSeconds(30);
     private final java.util.random.RandomGenerator random;
     final Reconciler reconciler;
@@ -32,23 +31,14 @@ final class Dispatcher {
                 !DeadLetterQueue.valid(message.key()) || message.expectedRoute() < 0 ? "Invalid ready record" : null)) return;
         Execution e = db.executions.get(message.key());
         if (e == null || e.state != Status.PENDING || e.generation != message.expectedRoute()
-                || expired(e)) return;
+                || db.expireIfDue(e)) return;
         for (Channel ch : e.slot.priority()) {
             if (!e.excluded.contains(ch) && policy.allowed(e.cart.user(), ch)) {
-                e.route = new Route(e.key, ++e.generation, ch);
-                enqueue(e);
+                db.route(e, ch);
                 return;
             }
         }
         db.finish(e, Status.SUPPRESSED, "no eligible channel");
-    }
-
-    private void enqueue(Execution e) {
-        e.state = Status.ROUTED;
-        db.wakeAt(e, e.expires);
-        db.routes.addLast(e.route);
-        db.audit("notification." + e.route.channel().name().toLowerCase(Locale.ROOT),
-            e.key + " route=" + e.generation);
     }
 
     // Shares the claim lock so suppression and a worker claim cannot both win.
@@ -64,7 +54,7 @@ final class Dispatcher {
         }
     }
 
-    synchronized Claim claim(Route route) {
+    Claim claim(Route route) {
         return claimFrom(route.channel(), route);
     }
 
@@ -74,32 +64,8 @@ final class Dispatcher {
                 !DeadLetterQueue.valid(route.key()) || route.generation() <= 0 || source == null
                     || source != route.channel() ? "Invalid channel record" : null)) return null;
         Execution e = db.executions.get(route.key());
-        if (e == null || e.state != Status.ROUTED || !route.equals(e.route) || expired(e)) return null;
-        e.state = Status.PROCESSING;
-        db.wakeAt(e, db.now().plus(WORKER_LEASE));
-        return new Claim(route, ++e.token);
-    }
-
-    private boolean expired(Execution e) {
-        if (db.now().isBefore(e.expires)) return false;
-        db.finish(e, Status.EXPIRED, "deadline passed");
-        return true;
-    }
-
-    private void defer(Execution e, Instant when, String reason) {
-        if (!when.isBefore(e.expires)) {
-            db.finish(e, Status.SUPPRESSED, "no time before expiry: " + reason);
-            return;
-        }
-        e.state = Status.RETRY_WAIT;
-        ++e.token; // The original worker no longer owns this execution.
-        db.wakeAt(e, when);
-        db.audit("RETRY_WAIT", e.key + " until=" + Pipeline.display(when) + " " + reason);
-    }
-
-    void requeue(Execution e) {
-        if (db.pilot) db.publish(e);
-        else enqueue(e);
+        if (e == null || e.state != Status.ROUTED || !route.equals(e.route) || db.expireIfDue(e)) return null;
+        return db.claim(e);
     }
 
     void complete(Claim claim) {
@@ -109,10 +75,10 @@ final class Dispatcher {
     boolean beginSubmission(Claim claim) {
         if (claim == null) return false;
         Execution e = db.executions.get(claim.route().key());
-        if (!owns(e, claim, Status.PROCESSING) || expired(e)) return false;
+        if (!owns(e, claim, Status.PROCESSING) || db.expireIfDue(e)) return false;
         String user = e.cart.user();
         if ((!db.pilot && db.dlq.blocked(e.cart.id())) || !carts.readable || policy.paused) {
-            defer(e, db.now().plus(VALIDATION_RETRY), "validation or campaign pause");
+            db.defer(e, db.now().plus(VALIDATION_RETRY), "validation or campaign pause");
             return false;
         }
         if (!carts.matches(e.cart) || !policy.allowed(user, e.route.channel())) {
@@ -125,15 +91,12 @@ final class Dispatcher {
         }
         Instant allowedAt = policy.earliest(user, db.now());
         if (allowedAt.isAfter(db.now())) {
-            defer(e, allowedAt, "contact policy");
+            db.defer(e, allowedAt, "contact policy");
             return false;
         }
         reconciler.startSubmission(e);
-        e.attempts++;
-        e.submissionAt = db.now();
-        e.preview = "Hi " + user + ", your cart contains " + carts.read(e.cart.id()).items();
-        e.state = Status.SENDING;
-        db.audit("SENDING", e.key + " simulated attempt " + e.attempts);
+        String preview = "Hi " + user + ", your cart contains " + carts.read(e.cart.id()).items();
+        db.markSending(e, preview);
         return true;
     }
 
@@ -158,7 +121,7 @@ final class Dispatcher {
     }
 
     void reject(Execution e, Fault result) {
-        if (expired(e)) return;
+        if (db.expireIfDue(e)) return;
         if (e.attempts >= MAX_ATTEMPTS) {
             db.finish(e, Status.FAILED, "retry budget exhausted");
         } else if (result == Fault.INVALID_DESTINATION) {
@@ -168,7 +131,7 @@ final class Dispatcher {
         } else {
             long base = BACKOFF_SECONDS[e.attempts - 1];
             long jitter = base / 5;
-            defer(e, db.now().plusSeconds(base + random.nextLong(-jitter, jitter + 1)),
+            db.defer(e, db.now().plusSeconds(base + random.nextLong(-jitter, jitter + 1)),
                 "retryable fixture");
         }
     }
@@ -202,12 +165,8 @@ final class Dispatcher {
     // Pilot workers take the row directly. There is no router or dispatch topic.
     synchronized Claim claimPush(Key key) {
         Execution e=db.executions.get(key);
-        if (!db.pilot || e==null || e.state!=Status.PENDING || expired(e)) return null;
-        db.pendingPush.remove(key);
-        e.route=new Route(key,++e.generation,Channel.PUSH);
-        e.state=Status.PROCESSING;
-        db.wakeAt(e,db.now().plus(WORKER_LEASE));
-        return new Claim(e.route,++e.token);
+        if (!db.pilot || e==null || e.state!=Status.PENDING || db.expireIfDue(e)) return null;
+        return db.claim(e);
     }
 
     void drain() {
